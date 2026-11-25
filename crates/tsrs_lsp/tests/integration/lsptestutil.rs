@@ -345,6 +345,7 @@ pub fn test_server_options(cwd: &str, files: &[(&str, &str)]) -> ServerOptions {
         parse_cache: None,
         npm_install: None,
         spawn: None,
+        module_resolver_factory: None,
         progress_delay: Duration::ZERO,
         set_parent_process_id: None,
     }

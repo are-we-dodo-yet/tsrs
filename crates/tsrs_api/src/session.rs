@@ -156,6 +156,7 @@ impl Session {
             content_mapper_logger: None,
             parse_cache: None,
             content_mapped_parse_cache: None,
+            module_resolver_factory: None,
         };
         let base_fs = Arc::clone(&init.fs);
         Self::new_session(

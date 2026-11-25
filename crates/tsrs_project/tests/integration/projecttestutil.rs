@@ -297,6 +297,7 @@ pub fn get_session_init_options(
             content_mapper_logger: None,
             parse_cache: None,
             content_mapped_parse_cache: None,
+            module_resolver_factory: None,
         },
         session_utils,
     )

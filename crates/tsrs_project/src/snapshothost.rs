@@ -21,7 +21,7 @@ use crate::parsecache::{
 use crate::programcounter::ProgramCounter;
 use crate::refcountcache::RefCountCacheOptions;
 use crate::session::{SessionInit, SessionOptions, UpdateReason, new_content_mapper_host};
-use crate::snapshot::{APISnapshotRequest, Snapshot, SnapshotChange};
+use crate::snapshot::{APISnapshotRequest, ModuleResolverFactory, Snapshot, SnapshotChange};
 use crate::snapshotfs::new_snapshot_fs;
 use crate::watch::{
     ALL_WATCH_KINDS, PatternsAndIgnored, get_recursive_glob_pattern, new_watched_files,
@@ -38,6 +38,7 @@ pub struct SnapshotHost {
     pub(crate) extended_config_cache: Arc<ExtendedConfigCache>,
     pub program_counter: ProgramCounter,
     pub(crate) content_mapper_host: Option<Arc<dyn tsrs_contentmapper::Host>>,
+    pub(crate) module_resolver_factory: Option<Arc<dyn ModuleResolverFactory>>,
 
     snapshot_id: AtomicU64,
 }
@@ -124,6 +125,7 @@ pub fn new_snapshot_host(init: &SessionInit) -> Arc<SnapshotHost> {
         extended_config_cache: Arc::new(new_extended_config_cache()),
         program_counter: ProgramCounter::default(),
         content_mapper_host: new_content_mapper_host(init),
+        module_resolver_factory: init.module_resolver_factory.clone(),
         snapshot_id: AtomicU64::new(0),
     })
 }

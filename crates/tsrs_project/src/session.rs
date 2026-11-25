@@ -29,8 +29,8 @@ use crate::overlayfs::{FsRef, OverlayFS, OverlayMap, ToPath, new_overlay_fs};
 use crate::parsecache::{ContentMappedParseCache, ParseCache};
 use crate::project::{HR, ID, Kind, ProgramUpdateKind, Project};
 use crate::snapshot::{
-    APISnapshotRequest, ATAStateChange, ProjectTreeRequest, ResourceRequest, Snapshot,
-    SnapshotChange,
+    APISnapshotRequest, ATAStateChange, ModuleResolverFactory, ProjectTreeRequest, ResourceRequest,
+    Snapshot, SnapshotChange,
 };
 use crate::snapshotfs::{is_node_modules_path, is_relevant_extension};
 use crate::snapshothost::{SnapshotHost, new_snapshot_host};
@@ -47,6 +47,7 @@ pub enum UpdateReason {
     DidOpenFile,
     DidCloseFile,
     DidChangeCompilerOptionsForInferredProjects,
+    DidChangeModuleResolution,
     RequestedLanguageServicePendingChanges,
     RequestedLanguageServiceProjectNotLoaded,
     RequestedLanguageServiceForFileNotOpen,
@@ -109,6 +110,7 @@ pub struct SessionInit {
     pub content_mapper_logger: Option<contentmapper::Logger>,
     pub parse_cache: Option<Arc<ParseCache>>,
     pub content_mapped_parse_cache: Option<Arc<ContentMappedParseCache>>,
+    pub module_resolver_factory: Option<Arc<dyn ModuleResolverFactory>>,
 }
 
 struct UserConfigState {
@@ -628,6 +630,18 @@ impl Session {
             SnapshotChange {
                 reason: UpdateReason::DidChangeCompilerOptionsForInferredProjects,
                 compiler_options_for_inferred_projects: options,
+                ..Default::default()
+            },
+        );
+    }
+
+    pub fn did_change_module_resolution(&self, ctx: &Context) {
+        self.update_snapshot(
+            ctx,
+            tsrs_overlays(&self.fs),
+            SnapshotChange {
+                reason: UpdateReason::DidChangeModuleResolution,
+                module_resolution_changed: true,
                 ..Default::default()
             },
         );

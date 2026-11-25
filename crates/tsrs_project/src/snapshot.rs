@@ -276,6 +276,7 @@ pub struct SnapshotChange {
     pub(crate) api_request: Option<Arc<APISnapshotRequest>>,
     // cleanFileCache triggers cleaning of cached files not referenced by any open project.
     pub(crate) clean_file_cache: bool,
+    pub(crate) module_resolution_changed: bool,
 }
 
 // ATAStateChange represents a change to a project's ATA state.
@@ -581,6 +582,9 @@ impl Snapshot {
                         .map(|u| u.0.as_str())
                         .collect::<Vec<_>>()
                 )),
+                UpdateReason::DidChangeModuleResolution => {
+                    logger.log("Reason: DidChangeModuleResolution");
+                }
                 UpdateReason::DidChangeCompilerOptionsForInferredProjects => {
                     logger.log("Reason: DidChangeCompilerOptionsForInferredProjects");
                 }
@@ -695,6 +699,7 @@ impl Snapshot {
             Arc::clone(&store.content_mapped_parse_cache),
             Arc::clone(&store.extended_config_cache),
             store.content_mapper_host.clone(),
+            store.module_resolver_factory.clone(),
             client,
         );
 
@@ -734,6 +739,10 @@ impl Snapshot {
                     new_config,
                     &logger.fork("DidChangeUserPreferences"),
                 );
+            }
+            if change.module_resolution_changed {
+                project_collection_builder
+                    .did_change_module_resolution(&logger.fork("DidChangeModuleResolution"));
             }
 
             if !change.file_changes.is_empty() {

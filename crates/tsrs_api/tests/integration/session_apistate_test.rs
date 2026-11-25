@@ -41,6 +41,7 @@ fn setup_in(
         content_mapper_logger: None,
         parse_cache: None,
         content_mapped_parse_cache: None,
+        module_resolver_factory: None,
     });
     (project_session, fs)
 }

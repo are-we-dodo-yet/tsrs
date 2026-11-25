@@ -56,6 +56,7 @@ fn options(out: Box<dyn Writer>) -> ServerOptions {
         parse_cache: None,
         npm_install: None,
         spawn: None,
+        module_resolver_factory: None,
         progress_delay: std::time::Duration::ZERO,
         set_parent_process_id: None,
     }
@@ -261,6 +262,7 @@ fn server_shutdown_no_deadlock() {
         content_mapper_logger: None,
         parse_cache: None,
         content_mapped_parse_cache: None,
+        module_resolver_factory: None,
     });
     server.set_session_for_test(std::sync::Arc::clone(&session));
 

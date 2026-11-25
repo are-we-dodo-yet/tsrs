@@ -253,6 +253,7 @@ fn run_server(
         parse_cache,
         npm_install: None,
         spawn,
+        module_resolver_factory: None,
         progress_delay: Duration::ZERO,
         set_parent_process_id: None,
     });

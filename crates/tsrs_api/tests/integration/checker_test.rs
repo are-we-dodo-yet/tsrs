@@ -111,6 +111,7 @@ impl TestHost {
             content_mapper_logger: None,
             parse_cache: None,
             content_mapped_parse_cache: None,
+            module_resolver_factory: None,
         };
         let snapshot_host = tsrs_project::new_snapshot_host(&init);
         let root = snapshot_host.new_root_snapshot();

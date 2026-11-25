@@ -38,6 +38,7 @@ fn setup(files: &[(&str, &str)]) -> Arc<Session> {
         content_mapper_logger: None,
         parse_cache: None,
         content_mapped_parse_cache: None,
+        module_resolver_factory: None,
     })
 }
 

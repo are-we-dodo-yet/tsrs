@@ -50,6 +50,7 @@ pub struct ServerOptions {
     // Spawn launches a child process, returning its stdio as an io.ReadWriteCloser (Read is its stdout,
     // Write is its stdin). It is nil when the host cannot spawn processes. Currently used for content mappers.
     pub spawn: Option<SpawnFunc>,
+    pub module_resolver_factory: Option<Arc<dyn project::ModuleResolverFactory>>,
     pub progress_delay: Duration, // delay before showing progress UI; 0 means no delay
     pub set_parent_process_id: Option<Box<dyn Fn(i32) + Send + Sync>>,
 }
@@ -106,6 +107,7 @@ pub fn new_server(opts: ServerOptions) -> Arc<Server> {
         parse_cache: opts.parse_cache,
         npm_install: opts.npm_install,
         spawn: opts.spawn,
+        module_resolver_factory: opts.module_resolver_factory,
         progress_delay: opts.progress_delay,
         project_progress: OnceLock::new(),
         start_watchdog: opts.set_parent_process_id,
@@ -291,6 +293,7 @@ pub struct Server {
 
     npm_install: Option<NpmInstallFunc>,
     spawn: Option<SpawnFunc>,
+    module_resolver_factory: Option<Arc<dyn project::ModuleResolverFactory>>,
 
     progress_delay: Duration,
     project_progress: OnceLock<Arc<ProjectLoadingProgress>>,
@@ -2102,6 +2105,7 @@ impl Server {
             content_mapper_logger: Some(self.content_mapper_logger()),
             parse_cache: self.parse_cache.clone(),
             content_mapped_parse_cache: None,
+            module_resolver_factory: self.module_resolver_factory.clone(),
         });
         let _ = self.session.set(Arc::clone(&session));
 

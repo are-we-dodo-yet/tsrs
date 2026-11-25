@@ -70,6 +70,7 @@ pub struct ProjectCollectionBuilder {
     /// The parse-cache references this clone's programs take (rolled back if the clone unwinds).
     pub(crate) parse_cache_journal: Arc<ParseCacheJournal>,
     pub(crate) content_mapper_host: Option<Arc<dyn contentmapper::Host>>,
+    pub(crate) module_resolver_factory: ModuleResolverFactoryRef,
     pub(crate) to_path: ToPath,
 
     pub(crate) ctx: Context,
@@ -115,6 +116,7 @@ pub fn new_project_collection_builder(
     content_mapped_parse_cache: Arc<ContentMappedParseCache>,
     extended_config_cache: Arc<ExtendedConfigCache>,
     content_mapper_host: Option<Arc<dyn contentmapper::Host>>,
+    module_resolver_factory: ModuleResolverFactoryRef,
     client: Option<Arc<dyn Client>>,
 ) -> ProjectCollectionBuilder {
     let open_files = open_file_paths(&overlays);
@@ -129,6 +131,7 @@ pub fn new_project_collection_builder(
         content_mapped_parse_cache,
         parse_cache_journal: Arc::default(),
         content_mapper_host,
+        module_resolver_factory,
         config_file_registry_builder: Arc::new(new_config_file_registry_builder(
             lsproto::get_client_capabilities(ctx)
                 .workspace
@@ -1228,6 +1231,20 @@ impl ProjectCollectionBuilder {
         *self.file_default_projects.borrow_mut() = None;
         self.default_projects_invalidated.set(true);
         self.program_structure_changed.set(true);
+    }
+
+    pub(crate) fn did_change_module_resolution(&self, logger: &LogTree) {
+        self.for_each_project(|entry| {
+            self.value_of(entry).change(&mut |project: &mut Project| {
+                project.dirty = true;
+                project.dirty_file_path = Path::default();
+                logger.logf(format_args!(
+                    "Marking project as dirty due to module resolution change: {}",
+                    project.id()
+                ));
+            });
+            true
+        });
     }
 
     // projectcollectionbuilder.go:877

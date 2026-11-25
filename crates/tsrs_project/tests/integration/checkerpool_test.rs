@@ -49,6 +49,7 @@ fn setup_checker_pool_session(opts: CheckerPoolOptions) -> (Arc<Session>, Arc<Ch
         content_mapper_logger: None,
         parse_cache: None,
         content_mapped_parse_cache: None,
+        module_resolver_factory: None,
     });
     session.did_open_file(
         &Context::background(),

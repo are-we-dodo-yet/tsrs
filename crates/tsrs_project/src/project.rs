@@ -406,7 +406,7 @@ fn new_project(
         content_mapper_watched_files: None,
         checker_pool: None,
         program_owner: None,
-        module_resolver_factory: None,
+        module_resolver_factory: builder.module_resolver_factory.clone(),
         module_resolver_id: 0,
         installed_typings_info: None,
         typings_files: Vec::new(),
