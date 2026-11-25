@@ -49,9 +49,9 @@ num-traits = "0.2"
 mimalloc-safe = { version = "0.1.67", features = ["v3", "no_thp"] }
 # Pin exactly: 1.1.2 uses Unicode 15.1.0, matching the pinned TypeScript identifier tables.
 # Newer Unicode versions accept additional identifier characters; upgrade only when TypeScript's tables change.
-unicode-id-start = "=1.1.2"
+unicode-id-start = { git = "https://github.com/Boshen/unicode-id-start", rev = "4d4a4453dd04501056f1f6bbf959dd64189a2987" }
 # Pin Unicode 17 behavior; unicode-normalization is the development-only parity oracle.
-icu_normalizer = { version = "=2.3.0", default-features = false, features = ["compiled_data"] }
+icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 unicode-normalization = "=0.1.25"
 # Match criterion2's CodSpeed dependency so both benchmarks link one CodSpeed runtime.
 codspeed = "6.0.0"

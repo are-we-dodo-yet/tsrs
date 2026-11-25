@@ -1592,8 +1592,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 [[package]]
 name = "unicode-id-start"
 version = "1.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8f73150333cb58412db36f2aca8f2875b013049705cc77b94ded70a1ab1f5da"
+source = "git+https://github.com/Boshen/unicode-id-start?rev=4d4a4453dd04501056f1f6bbf959dd64189a2987#4d4a4453dd04501056f1f6bbf959dd64189a2987"
 
 [[package]]
 name = "unicode-ident"
