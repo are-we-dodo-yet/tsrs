@@ -14777,13 +14777,13 @@ pub static MEMBER_0_IMPLICITLY_HAS_AN_1_TYPE_BUT_A_BETTER_TYPE_MAY_BE_INFERRED_F
         reports_deprecated: false,
     };
 
-static VARIABLE_0_IMPLICITLY_HAS_TYPE_1_IN_SOME_LOCATIONS_BUT_A_BETTER_TYPE_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7046, category: Category::Suggestion, key: Key("Variable_0_implicitly_has_type_1_in_some_locations_but_a_better_type_may_be_inferred_from_usage_7046"), text: "Variable '{0}' implicitly has type '{1}' in some locations, but a better type may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
+pub static VARIABLE_0_IMPLICITLY_HAS_TYPE_1_IN_SOME_LOCATIONS_BUT_A_BETTER_TYPE_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7046, category: Category::Suggestion, key: Key("Variable_0_implicitly_has_type_1_in_some_locations_but_a_better_type_may_be_inferred_from_usage_7046"), text: "Variable '{0}' implicitly has type '{1}' in some locations, but a better type may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
 
 pub static REST_PARAMETER_0_IMPLICITLY_HAS_AN_ANY_TYPE_BUT_A_BETTER_TYPE_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7047, category: Category::Suggestion, key: Key("Rest_parameter_0_implicitly_has_an_any_type_but_a_better_type_may_be_inferred_from_usage_7047"), text: "Rest parameter '{0}' implicitly has an 'any[]' type, but a better type may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
 
-static PROPERTY_0_IMPLICITLY_HAS_TYPE_ANY_BUT_A_BETTER_TYPE_FOR_ITS_GET_ACCESSOR_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7048, category: Category::Suggestion, key: Key("Property_0_implicitly_has_type_any_but_a_better_type_for_its_get_accessor_may_be_inferred_from_usage_7048"), text: "Property '{0}' implicitly has type 'any', but a better type for its get accessor may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
+pub static PROPERTY_0_IMPLICITLY_HAS_TYPE_ANY_BUT_A_BETTER_TYPE_FOR_ITS_GET_ACCESSOR_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7048, category: Category::Suggestion, key: Key("Property_0_implicitly_has_type_any_but_a_better_type_for_its_get_accessor_may_be_inferred_from_usage_7048"), text: "Property '{0}' implicitly has type 'any', but a better type for its get accessor may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
 
-static PROPERTY_0_IMPLICITLY_HAS_TYPE_ANY_BUT_A_BETTER_TYPE_FOR_ITS_SET_ACCESSOR_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7049, category: Category::Suggestion, key: Key("Property_0_implicitly_has_type_any_but_a_better_type_for_its_set_accessor_may_be_inferred_from_usage_7049"), text: "Property '{0}' implicitly has type 'any', but a better type for its set accessor may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
+pub static PROPERTY_0_IMPLICITLY_HAS_TYPE_ANY_BUT_A_BETTER_TYPE_FOR_ITS_SET_ACCESSOR_MAY_BE_INFERRED_FROM_USAGE: Message = Message { code: 7049, category: Category::Suggestion, key: Key("Property_0_implicitly_has_type_any_but_a_better_type_for_its_set_accessor_may_be_inferred_from_usage_7049"), text: "Property '{0}' implicitly has type 'any', but a better type for its set accessor may be inferred from usage.", reports_unnecessary: false, elided_in_compatibility_pyramid: false, reports_deprecated: false };
 
 pub static X_0_IMPLICITLY_HAS_AN_1_RETURN_TYPE_BUT_A_BETTER_TYPE_MAY_BE_INFERRED_FROM_USAGE:
     Message = Message {
@@ -17291,7 +17291,7 @@ static ANNOTATE_WITH_TYPE_FROM_JSDOC: Message = Message {
     reports_deprecated: false,
 };
 
-static INFER_TYPE_OF_0_FROM_USAGE: Message = Message {
+pub static INFER_TYPE_OF_0_FROM_USAGE: Message = Message {
     code: 95011,
     category: Category::Message,
     key: Key("Infer_type_of_0_from_usage_95011"),
@@ -17301,7 +17301,7 @@ static INFER_TYPE_OF_0_FROM_USAGE: Message = Message {
     reports_deprecated: false,
 };
 
-static INFER_PARAMETER_TYPES_FROM_USAGE: Message = Message {
+pub static INFER_PARAMETER_TYPES_FROM_USAGE: Message = Message {
     code: 95012,
     category: Category::Message,
     key: Key("Infer_parameter_types_from_usage_95012"),
@@ -17411,7 +17411,7 @@ static ADD_ALL_MISSING_MEMBERS: Message = Message {
     reports_deprecated: false,
 };
 
-static INFER_ALL_TYPES_FROM_USAGE: Message = Message {
+pub static INFER_ALL_TYPES_FROM_USAGE: Message = Message {
     code: 95023,
     category: Category::Message,
     key: Key("Infer_all_types_from_usage_95023"),
@@ -17974,7 +17974,7 @@ static EXTRACT_TO_TYPEDEF: Message = Message {
     reports_deprecated: false,
 };
 
-static INFER_THIS_TYPE_OF_0_FROM_USAGE: Message = Message {
+pub static INFER_THIS_TYPE_OF_0_FROM_USAGE: Message = Message {
     code: 95080,
     category: Category::Message,
     key: Key("Infer_this_type_of_0_from_usage_95080"),

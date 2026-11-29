@@ -12,6 +12,7 @@ mod codeactions_fixmissingfunctiondeclaration;
 mod codeactions_fixmissingtypeannotation;
 mod codeactions_importfixes;
 mod codeactions_inferfunctionreturntype;
+mod codeactions_inferfromusage;
 mod codeactions_missingmemberfixer;
 mod codeactions_refactor;
 mod codelens;

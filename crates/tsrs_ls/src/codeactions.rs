@@ -97,6 +97,7 @@ fn code_fix_providers() -> &'static [&'static CodeFixProvider] {
             &*crate::codeactions_fixclassincorrectlyimplementsinterface::FIX_CLASS_INCORRECTLY_IMPLEMENTS_INTERFACE_PROVIDER,
             &*crate::codeactions_fixawaitinsyncfunction::FIX_AWAIT_IN_SYNC_FUNCTION_PROVIDER,
             &*crate::codeactions_fixmissingfunctiondeclaration::FIX_MISSING_FUNCTION_DECLARATION_PROVIDER,
+            &*crate::codeactions_inferfromusage::INFER_FROM_USAGE_PROVIDER,
             // Add more code fix providers here as they are implemented
         ]
         },

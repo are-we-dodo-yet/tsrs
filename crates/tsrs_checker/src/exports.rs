@@ -582,6 +582,72 @@ impl Checker {
     pub fn has_properties_of_structured_type_exported(&mut self, t: P<Type>) -> bool {
         self.has_properties_of_structured_type(t)
     }
+
+    pub fn create_array_type_exported(&mut self, element_type: P<Type>) -> P<Type> {
+        self.create_array_type(element_type)
+    }
+
+    pub fn create_promise_type_exported(&mut self, promised_type: P<Type>) -> P<Type> {
+        self.create_promise_type(promised_type)
+    }
+
+    pub fn get_subtype_reduced_union_type_exported(&mut self, types: &[P<Type>]) -> P<Type> {
+        self.get_union_type_ex(types, UnionReduction::Subtype, AliasArg::None, None)
+    }
+
+    pub fn new_transient_symbol_with_type_exported(
+        &mut self,
+        flags: SymbolFlags,
+        name: &'static str,
+        t: P<Type>,
+    ) -> P<Symbol> {
+        let symbol = self.new_symbol(flags, name);
+        self.value_symbol_links.get(symbol).resolved_type.set(Some(t));
+        symbol
+    }
+
+    pub fn new_anonymous_type_exported(
+        &mut self,
+        symbol: Option<P<Symbol>>,
+        members: P<ast::SymbolTable>,
+        call_signatures: &[P<Signature>],
+        construct_signatures: &[P<Signature>],
+        index_infos: &[P<IndexInfo>],
+    ) -> P<Type> {
+        self.new_anonymous_type(
+            symbol,
+            Some(members),
+            call_signatures,
+            construct_signatures,
+            index_infos,
+        )
+    }
+
+    pub fn new_signature_exported(
+        &mut self,
+        parameters: &[P<Symbol>],
+        return_type: P<Type>,
+        min_argument_count: usize,
+    ) -> P<Signature> {
+        self.new_signature(
+            SignatureFlags::None,
+            None,
+            &[],
+            None,
+            parameters,
+            Some(return_type),
+            None,
+            min_argument_count,
+        )
+    }
+
+    pub fn new_index_info_exported(
+        key_type: P<Type>,
+        value_type: P<Type>,
+        is_readonly: bool,
+    ) -> P<IndexInfo> {
+        Checker::new_index_info(key_type, value_type, is_readonly, None, &[])
+    }
 }
 
 // exports.go:410
