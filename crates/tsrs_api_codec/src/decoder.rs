@@ -413,6 +413,7 @@ impl<'a> Decoder<'a> {
             external_module_indicator_options: ExternalModuleIndicatorOptions {
                 jsx: parse_opts & 1 != 0,
                 force: parse_opts & 2 != 0,
+                script: false,
             },
         };
         let mut stmts = None;

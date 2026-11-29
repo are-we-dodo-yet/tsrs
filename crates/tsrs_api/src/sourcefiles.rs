@@ -151,6 +151,7 @@ fn parse_cache_key(d: &Value) -> Result<tsrs_project::ParseCacheKey, String> {
         external_module_indicator_options: tsrs_ast::ExternalModuleIndicatorOptions {
             jsx: key & 1 != 0,
             force: key & 2 != 0,
+            script: false,
         },
     };
     Ok(tsrs_project::new_parse_cache_key(options, ((hi as u128) << 64) | lo as u128, sk))

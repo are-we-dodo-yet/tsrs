@@ -15,7 +15,7 @@ use tsrs_printer::{
 };
 
 fn parse_flags(flags: &str) -> ExternalModuleIndicatorOptions {
-    ExternalModuleIndicatorOptions { jsx: flags.contains('j'), force: flags.contains('f') }
+    ExternalModuleIndicatorOptions { jsx: flags.contains('j'), force: flags.contains('f'), script: false }
 }
 
 fn read(path: &str) -> Option<String> {

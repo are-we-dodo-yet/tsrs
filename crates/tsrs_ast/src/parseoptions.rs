@@ -14,6 +14,7 @@ pub struct SourceFileParseOptions {
 pub struct ExternalModuleIndicatorOptions {
     pub jsx: bool,
     pub force: bool,
+    pub script: bool,
 }
 
 pub fn get_external_module_indicator_options(
@@ -24,10 +25,13 @@ pub fn get_external_module_indicator_options(
     if tspath::is_declaration_file_name(file_name) {
         return crate::parseoptions::ExternalModuleIndicatorOptions::default();
     }
+    if metadata.classic_script {
+        return ExternalModuleIndicatorOptions { script: true, ..Default::default() };
+    }
 
     match options.get_emit_module_detection_kind() {
         // All non-declaration files are modules, declaration files still do the usual isFileProbablyExternalModule
-        ModuleDetectionKind::Force => ExternalModuleIndicatorOptions { jsx: false, force: true },
+        ModuleDetectionKind::Force => ExternalModuleIndicatorOptions { jsx: false, force: true, script: false },
         // Files are modules if they have imports, exports, or import.meta
         ModuleDetectionKind::Legacy => {
             crate::parseoptions::ExternalModuleIndicatorOptions::default()
@@ -38,6 +42,7 @@ pub fn get_external_module_indicator_options(
         ModuleDetectionKind::Auto => ExternalModuleIndicatorOptions {
             jsx: options.jsx == JsxEmit::REACT_JSX || options.jsx == JsxEmit::REACT_JSX_DEV,
             force: is_file_forced_to_be_module_by_format(file_name, options, metadata),
+            script: false,
         },
         ModuleDetectionKind::None => crate::parseoptions::ExternalModuleIndicatorOptions::default(),
     }
@@ -71,6 +76,10 @@ fn get_external_module_indicator(
     opts: ExternalModuleIndicatorOptions,
 ) -> Option<P<Node>> {
     if file.script_kind.get() == ScriptKind::JSON {
+        return None;
+    }
+
+    if opts.script {
         return None;
     }
 

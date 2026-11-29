@@ -19,6 +19,7 @@ fn main() {
         external_module_indicator_options: ExternalModuleIndicatorOptions {
             jsx: false,
             force: false,
+            script: false,
         },
     };
     let file = tsrs_parser::parse_source_file(

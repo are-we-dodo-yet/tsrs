@@ -233,7 +233,7 @@ impl Dumper {
 }
 
 fn parse_flags(flags: &str) -> ExternalModuleIndicatorOptions {
-    ExternalModuleIndicatorOptions { jsx: flags.contains('j'), force: flags.contains('f') }
+    ExternalModuleIndicatorOptions { jsx: flags.contains('j'), force: flags.contains('f'), script: false }
 }
 
 fn read(path: &str) -> Option<String> {
@@ -333,10 +333,10 @@ fn dump(path: &str, flags: &str) -> Result<String, String> {
     let _ = writeln!(d.sb, "CJS {r}");
     let r = d.node_ref(file.external_module_indicator.get());
     let _ = writeln!(d.sb, "EMI {r}");
-    set_external_module_indicator(file, ExternalModuleIndicatorOptions { jsx: true, force: false });
+    set_external_module_indicator(file, ExternalModuleIndicatorOptions { jsx: true, force: false, script: false });
     let r = d.node_ref(file.external_module_indicator.get());
     let _ = writeln!(d.sb, "EMI_J {r}");
-    set_external_module_indicator(file, ExternalModuleIndicatorOptions { jsx: false, force: true });
+    set_external_module_indicator(file, ExternalModuleIndicatorOptions { jsx: false, force: true, script: false });
     let r = d.node_ref(file.external_module_indicator.get());
     let _ = writeln!(d.sb, "EMI_F {r}");
     Ok(d.sb)

@@ -1057,6 +1057,7 @@ pub(crate) fn source_file_meta_data(
     let module_resolution_kind =
         opts.config.compiler_options().unwrap().get_module_resolution_kind();
 
+    let classic_script = resolver.is_classic_script(file_name);
     let mut package_json_type = String::new();
     let mut package_json_directory = String::new();
     if let Some(scope) = package_json_scope.filter(|s| s.exists()) {
@@ -1086,11 +1087,21 @@ pub(crate) fn source_file_meta_data(
         } else {
             package_json_type
         };
-        return SourceFileMetaData { package_json_type, package_json_directory, implied_node_format };
+        return SourceFileMetaData {
+            package_json_type,
+            package_json_directory,
+            implied_node_format,
+            classic_script,
+        };
     }
 
     let implied_node_format = ast::get_implied_node_format_for_file(file_name, &package_json_type);
-    SourceFileMetaData { package_json_type, package_json_directory, implied_node_format }
+    SourceFileMetaData {
+        package_json_type,
+        package_json_directory,
+        implied_node_format,
+        classic_script,
+    }
 }
 
 pub(crate) fn parse_options_for(

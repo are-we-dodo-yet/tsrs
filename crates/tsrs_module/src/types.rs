@@ -42,6 +42,9 @@ pub trait Resolver: Send + Sync {
     fn resolve_lib_reference(&self, _lib_name: &str) -> Option<String> {
         None
     }
+    fn is_classic_script(&self, _file_name: &str) -> bool {
+        false
+    }
     fn resolve_module_name_with_type_attribute(
         &self,
         module_name: &str,
