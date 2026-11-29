@@ -174,6 +174,13 @@ impl Checker {
         )
     }
 
+    pub fn resolve_external_module_symbol_exported(
+        &mut self,
+        module_symbol: P<Symbol>,
+    ) -> P<Symbol> {
+        self.resolve_external_module_symbol(module_symbol, false /*dontResolveAlias*/)
+    }
+
     // exports.go:143
     pub fn get_type_from_type_node_exported(&mut self, node: P<Node>) -> P<Type> {
         self.get_type_from_type_node(node)

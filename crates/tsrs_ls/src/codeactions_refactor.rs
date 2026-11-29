@@ -1,12 +1,16 @@
-use tsrs_ast::SourceFile;
+use tsrs_ast::{self as ast, Node, SourceFile};
+use tsrs_checker::Checker;
 use tsrs_compiler::Program;
 use tsrs_core::context::Context;
 use tsrs_core::json;
 use tsrs_core::{P, TextRange};
 use tsrs_lsproto::{self as lsproto, Json as _};
 
+use crate::astnav;
+use crate::findallreferences::get_possible_symbol_reference_nodes;
 use crate::languageservice::LanguageService;
 use crate::spanmap::Feature;
+use crate::utilities::get_local_symbol_for_export_specifier;
 
 // Refactors are not in the Go language service yet. The shape follows the provider list of code fixes
 // (codeactions.go) and the TypeScript 6.0 refactor provider (src/services/refactorProvider.ts): a provider
@@ -37,7 +41,7 @@ pub struct RefactorAction {
     pub(crate) rename_position: Option<lsproto::Position>,
 }
 
-pub(crate) fn rename_position_after_edits(
+pub fn rename_position_after_edits(
     ls: &LanguageService,
     source_file: P<SourceFile>,
     edits: &[lsproto::TextEdit],
@@ -73,12 +77,134 @@ pub(crate) fn rename_position_after_edits(
     }
 }
 
+pub fn disabled_action(
+    description: String,
+    kind: lsproto::CodeActionKind,
+    reason: &str,
+) -> RefactorAction {
+    RefactorAction {
+        description,
+        kind,
+        disabled_reason: Some(reason.to_string()),
+        ..Default::default()
+    }
+}
+
+pub fn get_parent_node_in_span(
+    node: P<Node>,
+    source_file: P<SourceFile>,
+    span: TextRange,
+) -> Option<P<Node>> {
+    let span_start = span.pos().expect_source("refactor spans have source positions");
+    let span_end = span.end().expect_source("refactor spans have source positions");
+    let mut node = node;
+    while let Some(parent) = node.parent() {
+        if ast::is_source_file(parent) {
+            return Some(node);
+        }
+        let start = astnav::get_start_of_node(parent, source_file, false);
+        let end = parent.end().expect_source("parsed nodes have source positions");
+        if !(span_start <= start && start < span_end && end <= span_end) {
+            return Some(node);
+        }
+        node = parent;
+    }
+    None
+}
+
+pub fn get_unique_name(base_name: &str, source_file: P<SourceFile>) -> String {
+    let mut name = base_name.to_string();
+    let mut index = 1;
+    while source_file.has_identifier(&name) {
+        name = format!("{base_name}_{index}");
+        index += 1;
+    }
+    name
+}
+
+pub fn get_rename_location(
+    ls: &LanguageService,
+    source_file: P<SourceFile>,
+    edits: &[lsproto::TextEdit],
+    name: &str,
+) -> Option<usize> {
+    let mut changes = edits
+        .iter()
+        .map(|edit| {
+            (
+                ls.converters.line_and_character_to_position(&source_file, edit.range.start)
+                    as usize,
+                ls.converters.line_and_character_to_position(&source_file, edit.range.end)
+                    as usize,
+                edit.new_text.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    changes.sort_by_key(|&(start, _, _)| start);
+    let mut delta = 0;
+    for (start, end, new_text) in changes {
+        let index = if new_text.starts_with(name) {
+            Some(0)
+        } else {
+            [' ', '.', '"']
+                .iter()
+                .find_map(|&prefix| new_text.find(&format!("{prefix}{name}")))
+                .map(|index| index + 1)
+        };
+        if let Some(index) = index {
+            return Some(start + delta + index);
+        }
+        delta = delta + new_text.len() - (end - start);
+    }
+    None
+}
+
+pub fn each_symbol_reference_in_file(
+    definition: P<Node>,
+    checker: &mut Checker,
+    source_file: P<SourceFile>,
+) -> Vec<P<Node>> {
+    let Some(symbol) = checker.get_symbol_at_location_exported(definition) else {
+        return Vec::new();
+    };
+    let mut references = Vec::new();
+    for token in get_possible_symbol_reference_nodes(
+        source_file,
+        symbol.name(),
+        Some(source_file.as_node()),
+    ) {
+        if !ast::is_identifier(token) || token == definition || token.text() != definition.text() {
+            continue;
+        }
+        let reference_symbol = checker.get_symbol_at_location_exported(token);
+        let parent = token.parent();
+        if reference_symbol == Some(symbol)
+            || checker.get_shorthand_assignment_value_symbol(parent) == Some(symbol)
+            || parent.is_some_and(|parent| {
+                ast::is_export_specifier(parent)
+                    && get_local_symbol_for_export_specifier(
+                        token,
+                        reference_symbol,
+                        parent,
+                        checker,
+                    ) == Some(symbol)
+            })
+        {
+            references.push(token);
+        }
+    }
+    references
+}
+
 fn refactor_providers() -> &'static [&'static RefactorProvider] {
     static PROVIDERS: std::sync::LazyLock<Vec<&'static RefactorProvider>> =
         std::sync::LazyLock::new(|| {
             vec![
                 &*crate::codeactions_inferfunctionreturntype::INFER_FUNCTION_RETURN_TYPE_PROVIDER,
                 &*crate::codeactions_movetonewfile::MOVE_TO_NEW_FILE_PROVIDER,
+                &*crate::codeactions_convertexport::CONVERT_EXPORT_PROVIDER,
+                &*crate::codeactions_convertimport::CONVERT_IMPORT_PROVIDER,
+                &*crate::codeactions_extracttype::EXTRACT_TYPE_PROVIDER,
             ]
         });
     &PROVIDERS

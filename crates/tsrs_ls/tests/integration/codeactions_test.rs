@@ -1,5 +1,6 @@
 // Not a Go test: the code fixes and refactors ported from TypeScript 6.0 that the Go language service does not
-// have yet (add async modifier, infer function return type, move to a new file), over an in-memory program. The
+// have yet (add async modifier, infer function return type, move to a new file, extract type, convert import and
+// convert export), over an in-memory program. The
 // expected edits follow the TypeScript 6.0 fourslash cases named on each test; the move to a new file cases
 // other than the first pin the output of this port. Fixes that add imports need a session with an auto-import
 // registry and are not covered here.
@@ -7,7 +8,7 @@
 use tsrs_core::json::{self, Value};
 use tsrs_lsproto::{self as lsproto, Json as _};
 
-use super::ls_smoke_test::setup;
+use super::ls_smoke_test::{setup, setup_with_indent_size};
 
 const TSCONFIG: (&str, &str) =
     ("/tsconfig.json", r#"{"compilerOptions":{"strict":true},"files":["index.ts"]}"#);
@@ -33,18 +34,43 @@ fn request_code_actions(
     only: Option<&str>,
     invoked: bool,
 ) -> Vec<lsproto::CodeAction> {
+    request_code_actions_with(files, marker, only, invoked, false, false, None)
+}
+
+/// `request_code_actions` with three more switches: `cursor` requests the empty range at the start of `marker`,
+/// `disabled_support` makes the client announce `codeAction.disabledSupport`, and `indent_size` sets the
+/// editor's indent size.
+fn request_code_actions_with(
+    files: &[(&str, &str)],
+    marker: &str,
+    only: Option<&str>,
+    invoked: bool,
+    cursor: bool,
+    disabled_support: bool,
+    indent_size: Option<i32>,
+) -> Vec<lsproto::CodeAction> {
     let text = files[0].1;
     let mut all_files = files.to_vec();
     if !files.iter().any(|&(name, _)| name == TSCONFIG.0) {
         all_files.push(TSCONFIG);
     }
-    let (ls, ctx) = setup(&all_files);
+    let (ls, ctx) = match indent_size {
+        Some(indent_size) => setup_with_indent_size(&all_files, indent_size),
+        None => setup(&all_files),
+    };
+    let ctx = if disabled_support {
+        let mut caps = (*lsproto::get_client_capabilities(&ctx)).clone();
+        caps.text_document.code_action.disabled_support = true;
+        lsproto::with_client_capabilities(&ctx, std::sync::Arc::new(caps))
+    } else {
+        ctx
+    };
     let uri = lsproto::DocumentUri("file:///index.ts".to_string());
     let start = text.find(marker).unwrap();
     let range = format!(
         r#"{{"start":{},"end":{}}}"#,
         position_of(text, start),
-        position_of(text, start + marker.len())
+        position_of(text, if cursor { start } else { start + marker.len() })
     );
     let report = ls.provide_diagnostics(&ctx, &uri).unwrap().to_json();
     let diagnostics = match &report {
@@ -87,6 +113,91 @@ fn render_code_actions(actions: Vec<lsproto::CodeAction>) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// The refactor actions of the kinds under `only` for the range of `marker`, one per line as `title [kind]`,
+/// followed by `disabled: reason` for an action that is not applicable.
+fn refactor_list(
+    files: &[(&str, &str)],
+    marker: &str,
+    only: &str,
+    invoked: bool,
+    cursor: bool,
+    disabled_support: bool,
+) -> String {
+    request_code_actions_with(files, marker, Some(only), invoked, cursor, disabled_support, None)
+        .into_iter()
+        .map(|action| {
+            let disabled =
+                action.disabled.map_or(String::new(), |d| format!(" disabled: {}", d.reason));
+            format!("{} [{}]{disabled}", action.title, action.kind.map_or("", |kind| kind.0))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn apply_text_edits(original: &str, edits: Vec<lsproto::TextEdit>) -> String {
+    let mut text = original.to_string();
+    let mut edits: Vec<(usize, usize, usize, String)> = edits
+        .into_iter()
+        .enumerate()
+        .map(|(index, edit)| {
+            (
+                offset_of(original, edit.range.start),
+                offset_of(original, edit.range.end),
+                index,
+                edit.new_text,
+            )
+        })
+        .collect();
+    edits.sort();
+    for (start, end, _, new_text) in edits.into_iter().rev() {
+        text.replace_range(start..end, &new_text);
+    }
+    text
+}
+
+/// The files after applying the edit of the refactor titled `title` for the range of `marker` in the first of
+/// `files`: each changed file as a `== name ==` line followed by its new text, the first file first. A rename
+/// command adds a `rename: line:character` line. Empty when the refactor is not offered.
+fn apply_refactor(files: &[(&str, &str)], marker: &str, title: &str, invoked: bool) -> String {
+    let actions =
+        request_code_actions_with(files, marker, Some("refactor"), invoked, false, false, None);
+    let Some(action) = actions.into_iter().find(|action| action.title == title) else {
+        return String::new();
+    };
+    let edit = action.edit.unwrap();
+    let mut changed: Vec<(String, Vec<lsproto::TextEdit>)> = Vec::new();
+    for (uri, edits) in edit.changes.unwrap_or_default() {
+        changed.push((uri.0.strip_prefix("file://").unwrap().to_string(), edits));
+    }
+    for change in edit.document_changes.unwrap_or_default() {
+        let change = change.text_document_edit.unwrap();
+        changed.push((
+            change.text_document.uri.0.strip_prefix("file://").unwrap().to_string(),
+            change.edits.into_iter().map(|edit| edit.text_edit.unwrap()).collect(),
+        ));
+    }
+    changed.sort_by_key(|(name, _)| files.iter().position(|&(file, _)| file == name));
+    let mut result = String::new();
+    for (name, edits) in changed {
+        let original = files.iter().find(|&&(file, _)| file == name).unwrap().1;
+        result.push_str("== ");
+        result.push_str(&name);
+        result.push_str(" ==\n");
+        result.push_str(&apply_text_edits(original, edits));
+        if !result.ends_with('\n') {
+            result.push('\n');
+        }
+    }
+    if let Some(command) = action.command {
+        assert_eq!(command.command, "editor.action.rename");
+        let arguments = json::marshal(&Value::Array(command.arguments.unwrap())).unwrap();
+        result.push_str("rename: ");
+        result.push_str(&arguments);
+        result.push('\n');
+    }
+    result
 }
 
 fn offset_of(text: &str, position: lsproto::Position) -> usize {
@@ -626,5 +737,815 @@ fn move_to_new_file_shorthand_property_uses_moved_declaration() {
             false,
         ),
         "== /index.ts ==\nimport { moved } from \"./moved\";\n\nexport const o = { moved };\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./moved.ts\"]}== /moved.ts ==\nexport const moved = 1;\n",
+    );
+}
+
+const DOWNSTREAM: &str = "var x: { a?: number; b?: string } = {};\n";
+
+const MODULES: (&str, &str) = (
+    "/m.d.ts",
+    r#"declare module "m" {
+    export const a: number;
+    export const b: number;
+    export const x: number;
+    export const y: number;
+    export type T = number;
+}
+declare module "cjs" {
+    interface Process { pid: number; on(event: string): void }
+    var process: Process;
+    export = process;
+}
+"#,
+);
+
+const FOO: (&str, &str) = (
+    "/foo.ts",
+    "export const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport const foo = 4;\nexport default 5;\n",
+);
+
+const IMPORT_TSCONFIG: (&str, &str) = (
+    "/tsconfig.json",
+    r#"{"compilerOptions":{"strict":true},"files":["index.ts","m.d.ts","foo.ts"]}"#,
+);
+
+const EXPORT_TSCONFIG: (&str, &str) =
+    ("/tsconfig.json", r#"{"compilerOptions":{"strict":true},"files":["index.ts","b.ts"]}"#);
+
+fn extract_type(text: &str, marker: &str, title: &str) -> String {
+    apply_refactor(&[("/index.ts", text)], marker, title, false)
+}
+
+fn convert_import(text: &str, marker: &str, title: &str, invoked: bool) -> String {
+    apply_refactor(&[("/index.ts", text), MODULES, FOO, IMPORT_TSCONFIG], marker, title, invoked)
+}
+
+fn convert_export(text: &str, title: &str) -> String {
+    apply_refactor(&[("/index.ts", text)], text, title, false)
+}
+
+// The request of the downstream language server test (lsp_code_actions_refactor): the whole first line, with a
+// client that shows disabled actions. TypeScript 6.0 getApplicableRefactors also returns the extract type actions
+// as not applicable for this range; the downstream expectation lists the first five disabled refactors only.
+#[test]
+fn refactors_not_applicable_with_disabled_support() {
+    assert_eq!(
+        refactor_list(&[("/index.ts", DOWNSTREAM)], DOWNSTREAM, "refactor", false, false, true),
+        "Move to a new file [refactor.move.newFile]
+Convert default export to named export [refactor.rewrite.export.named] disabled: This file already has a default export
+Convert named export to default export [refactor.rewrite.export.default] disabled: This file already has a default export
+Convert namespace import to named imports [refactor.rewrite.import.named] disabled: Selection is not an import declaration.
+Convert named imports to default import [refactor.rewrite.import.default] disabled: Selection is not an import declaration.
+Convert named imports to namespace import [refactor.rewrite.import.namespace] disabled: Selection is not an import declaration.
+Extract to type alias [refactor.extract.type] disabled: Selection is not a valid type node
+Extract to interface [refactor.extract.interface] disabled: Selection is not a valid type node"
+    );
+}
+
+#[test]
+fn refactors_not_applicable_without_disabled_support() {
+    assert_eq!(
+        refactor_list(&[("/index.ts", DOWNSTREAM)], DOWNSTREAM, "refactor", false, false, false),
+        "Move to a new file [refactor.move.newFile]"
+    );
+}
+
+// The second request of the downstream test: the type literal, resolved to the "Extract to interface" edit. The
+// downstream client formats with two spaces, which the last assertion repeats.
+#[test]
+fn extract_type_downstream_edit() {
+    let marker = "{ a?: number; b?: string }";
+    assert_eq!(
+        render_code_actions(request_code_actions_with(
+            &[("/index.ts", DOWNSTREAM)],
+            marker,
+            Some("refactor.extract"),
+            false,
+            false,
+            true,
+            None
+        )),
+        r#"Extract to type alias [refactor.extract.type] {"changes":{"file:///index.ts":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"type NewType = {\n    a?: number;\n    b?: string;\n};\n\n"},{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":33}},"newText":"NewType"}]}}
+Extract to interface [refactor.extract.interface] {"changes":{"file:///index.ts":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"interface NewType {\n    a?: number;\n    b?: string;\n}\n\n"},{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":33}},"newText":"NewType"}]}}"#
+    );
+    assert_eq!(
+        extract_type(DOWNSTREAM, marker, "Extract to interface"),
+        "== /index.ts ==
+interface NewType {
+    a?: number;
+    b?: string;
+}
+
+var x: NewType = {};
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":10}]]
+"
+    );
+    let interface = request_code_actions_with(
+        &[("/index.ts", DOWNSTREAM)],
+        marker,
+        Some("refactor.extract.interface"),
+        false,
+        false,
+        false,
+        Some(2),
+    );
+    assert_eq!(
+        render_code_actions(interface),
+        r#"Extract to interface [refactor.extract.interface] {"changes":{"file:///index.ts":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"interface NewType {\n  a?: number;\n  b?: string;\n}\n\n"},{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":33}},"newText":"NewType"}]}}"#
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType1, refactorExtractType2 and refactorExtractType3.
+#[test]
+fn extract_type_alias() {
+    assert_eq!(
+        extract_type(
+            "var x: { a?: number, b?: string } = { };",
+            "{ a?: number, b?: string }",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType = {
+    a?: number;
+    b?: string;
+};
+
+var x: NewType = { };
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+    assert_eq!(
+        extract_type("var x: string = '';", "string", "Extract to type alias"),
+        "== /index.ts ==
+type NewType = string;
+
+var x: NewType = '';
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+    assert_eq!(
+        extract_type(
+            "var x: string | number | boolean = '';",
+            "string | number | boolean",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType = string | number | boolean;
+
+var x: NewType = '';
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType13. TypeScript expects "type NewType = boolean" without the
+// semicolon there; this pins the output of this port, which keeps it.
+#[test]
+fn extract_type_alias_from_interface_member() {
+    assert_eq!(
+        extract_type(
+            "interface A<T = string> {\n    a: boolean\n    b: number\n    c: T\n}",
+            "boolean",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType = boolean;
+
+interface A<T = string> {
+    a: NewType
+    b: number
+    c: T
+}
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType34 and refactorExtractType70.
+#[test]
+fn extract_type_alias_with_type_parameters() {
+    assert_eq!(
+        extract_type(
+            "type Item<T> = T extends (infer P)[] ? P : never;",
+            "T extends (infer P)[] ? P : never",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType<T> = T extends (infer P)[] ? P : never;
+
+type Item<T> = NewType<T>;
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+    assert_eq!(
+        extract_type(
+            "type Foo<T1, T2, T3> = {\n    fn: (a: T1, b: T2, c: T3, a1: T1, a2: T2, a3: T3) => void;\n}",
+            "(a: T1, b: T2, c: T3, a1: T1, a2: T2, a3: T3) => void;",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType<T1, T2, T3> = (a: T1, b: T2, c: T3, a1: T1, a2: T2, a3: T3) => void;
+
+type Foo<T1, T2, T3> = {
+    fn: NewType<T1, T2, T3>;
+}
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":5}]]
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType57.
+#[test]
+fn extract_type_alias_inside_block() {
+    assert_eq!(
+        extract_type(
+            "function id<T>(x: T): T {\n    return (() => {\n        const s: typeof x = x;\n        return s;\n    })();\n}",
+            "typeof x",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+function id<T>(x: T): T {
+    return (() => {
+        type NewType = typeof x;
+
+        const s: NewType = x;
+        return s;
+    })();
+}
+rename: [[\"file:///index.ts\",{\"line\":2,\"character\":13}]]
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType61.
+#[test]
+fn extract_interface_from_intersection() {
+    assert_eq!(
+        extract_type(
+            "function foo(a: { a: number | string, b: string } & { c: string } & { d: boolean }) { }",
+            "{ a: number | string, b: string } & { c: string } & { d: boolean }",
+            "Extract to interface"
+        ),
+        "== /index.ts ==
+interface NewType {
+    a: number | string;
+    b: string;
+    c: string;
+    d: boolean;
+}
+
+function foo(a: NewType) { }
+rename: [[\"file:///index.ts\",{\"line\":0,\"character\":10}]]
+"
+    );
+}
+
+// Not a TypeScript fourslash case: part of a union with a single line tuple, and a name that is taken.
+#[test]
+fn extract_type_alias_from_part_of_union() {
+    assert_eq!(
+        extract_type(
+            "type NewType = 1;\ntype A<T, U> = [a: T, b: U] | string | number;",
+            "[a: T, b: U] | string",
+            "Extract to type alias"
+        ),
+        "== /index.ts ==
+type NewType = 1;
+type NewType_1<T, U> = [a: T, b: U] | string;
+
+type A<T, U> = NewType_1<T, U> | number;
+rename: [[\"file:///index.ts\",{\"line\":1,\"character\":5}]]
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractType40, refactorExtractType58 and refactorExtractType75 (with one
+// interface declaration instead of the two merged ones).
+#[test]
+fn extract_type_not_applicable() {
+    let reasons = |text: &str, marker: &str| {
+        refactor_list(&[("/index.ts", text)], marker, "refactor.extract", false, false, true)
+    };
+    let no_type = "Extract to type alias [refactor.extract.type] disabled: No type could be extracted from this type node
+Extract to interface [refactor.extract.interface] disabled: No type could be extracted from this type node";
+    assert_eq!(reasons("type A = (v: string | number) => typeof v", "typeof v"), no_type);
+    assert_eq!(
+        reasons(
+            "interface I { f: (this: O, b: number) => true | this | false };",
+            "true | this | false"
+        ),
+        no_type
+    );
+    assert_eq!(reasons("interface Foo<T extends { prop: T }> {}", "T }"), no_type);
+    assert_eq!(
+        refactor_list(
+            &[("/index.ts", "type A = (v: string | number) => typeof v")],
+            "typeof v",
+            "refactor.extract",
+            false,
+            false,
+            false
+        ),
+        ""
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorExtractTypeForTriggerReason1 (an empty span needs an explicit request).
+#[test]
+fn extract_type_empty_span_needs_invocation() {
+    let files = [("/index.ts", "var x: string = '';")];
+    assert_eq!(refactor_list(&files, "string", "refactor.extract", false, true, false), "");
+    assert_eq!(
+        refactor_list(&files, "string", "refactor.extract", true, true, false),
+        "Extract to type alias [refactor.extract.type]"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namedToNamespace (the indented "m_1.y" is GH#23781 there too).
+#[test]
+fn convert_named_imports_to_namespace_import() {
+    let text = r#"import { x, y as z, T } from "m";
+const m = 0;
+const o = { x };
+export { x }; // Need a named import for this
+z;
+const n: T = 0;"#;
+    assert_eq!(
+        convert_import(
+            text,
+            r#"import { x, y as z, T } from "m";"#,
+            "Convert named imports to namespace import",
+            false
+        ),
+        r#"== /index.ts ==
+import * as m_1 from "m";
+import { x } from "m";
+const m = 0;
+const o = { x: m_1.x };
+export { x }; // Need a named import for this
+    m_1.y;
+const n: m_1.T = 0;
+"#
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namedToNamespace1, refactorConvertImport_namedToNamespace2
+// and refactorConvertImport_namedToNamespace5.
+#[test]
+fn convert_named_imports_to_namespace_import_names() {
+    assert_eq!(
+        convert_import(
+            "import { a, b, foo } from \"./foo\";\na;\nb;\nfoo;",
+            "import { a, b, foo } from \"./foo\";",
+            "Convert named imports to namespace import",
+            false
+        ),
+        "== /index.ts ==
+import * as foo from \"./foo\";
+foo.a;
+foo.b;
+foo.foo;
+"
+    );
+    assert_eq!(
+        convert_import(
+            "import foo, { a, b, c as d } from \"./foo\";\na;\nb;\nd;\nfoo;\nexport default a;\nexport { b };\nexport { d };\nexport { foo };",
+            "{ a, b, c as d }",
+            "Convert named imports to namespace import",
+            true
+        ),
+        "== /index.ts ==
+import foo, * as foo_1 from \"./foo\";
+import { b, c as d } from \"./foo\";
+foo_1.a;
+foo_1.b;
+foo_1.c;
+foo;
+export default foo_1.a;
+export { b };
+export { d };
+export { foo };
+"
+    );
+    assert_eq!(
+        convert_import(
+            "import { a, b, foo } from \"./foo\";\na;\nb;\nfoo;\nexport { foo };\nexport { foo as bar };",
+            "import { a, b, foo } from \"./foo\";",
+            "Convert named imports to namespace import",
+            false
+        ),
+        "== /index.ts ==
+import * as foo_1 from \"./foo\";
+import { foo } from \"./foo\";
+foo_1.a;
+foo_1.b;
+foo_1.foo;
+export { foo };
+export { foo as bar };
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namedToNamespace3, with single quotes to show that the module
+// specifier of the kept import is copied as written.
+#[test]
+fn convert_named_imports_to_namespace_import_name_conflict_in_scope() {
+    assert_eq!(
+        convert_import(
+            "import { a, b } from './foo';\na;\nb;\nfunction newScope() {\n    const foo = \"foo\";\n    foo;\n    return a;\n}\nnewScope();\nexport { b };",
+            "import { a, b } from './foo'",
+            "Convert named imports to namespace import",
+            true
+        ),
+        "== /index.ts ==
+import * as foo_1 from './foo';
+import { b } from './foo';
+foo_1.a;
+foo_1.b;
+function newScope() {
+    const foo = \"foo\";
+    foo;
+    return foo_1.a;
+}
+newScope();
+export { b };
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namespaceToNamed1 and refactorConvertImport_useDefault.
+#[test]
+fn convert_namespace_import_to_named_imports() {
+    assert_eq!(
+        convert_import(
+            "import * as m from \"m\";\nconst a = 0;\nm.a;\nm.b;",
+            "import * as m from \"m\";",
+            "Convert namespace import to named imports",
+            false
+        ),
+        "== /index.ts ==
+import { a as a_1, b } from \"m\";
+const a = 0;
+a_1;
+b;
+"
+    );
+    assert_eq!(
+        convert_import(
+            "import * as m from \"m\";\nm();",
+            "import * as m from \"m\";",
+            "Convert namespace import to named imports",
+            false
+        ),
+        "== /index.ts ==
+import m from \"m\";
+m();
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namespaceToNamed_namespaceUsed, which sets
+// allowSyntheticDefaultImports to false and keeps the namespace import. That setting is a removed option here,
+// so the namespace becomes a default import, as TypeScript does when the option is on.
+#[test]
+fn convert_namespace_import_to_named_imports_namespace_used() {
+    assert_eq!(
+        convert_import(
+            "import * as m from \"m\";\nm.a;\nm;",
+            "import * as m from \"m\";",
+            "Convert namespace import to named imports",
+            false
+        ),
+        "== /index.ts ==
+import m, { a } from \"m\";
+a;
+m;
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_namedToDefault1.
+#[test]
+fn convert_named_imports_to_default_import() {
+    let files = [
+        ("/index.ts", "import { pid, on } from \"cjs\";\non(\"message\");\nconsole.log(pid);"),
+        MODULES,
+        FOO,
+        IMPORT_TSCONFIG,
+    ];
+    assert_eq!(
+        refactor_list(
+            &files,
+            "import { pid, on } from \"cjs\";",
+            "refactor.rewrite.import",
+            false,
+            false,
+            true
+        ),
+        "Convert named imports to default import [refactor.rewrite.import.default]"
+    );
+    assert_eq!(
+        apply_refactor(
+            &files,
+            "import { pid, on } from \"cjs\";",
+            "Convert named imports to default import",
+            false
+        ),
+        "== /index.ts ==
+import cjs from \"cjs\";
+cjs.on(\"message\");
+console.log(cjs.pid);
+"
+    );
+    assert_eq!(
+        refactor_list(
+            &[("/index.ts", "import { a } from \"m\";\na;"), MODULES, FOO, IMPORT_TSCONFIG],
+            "import { a } from \"m\";",
+            "refactor.rewrite.import",
+            false,
+            false,
+            true
+        ),
+        "Convert named imports to namespace import [refactor.rewrite.import.namespace]"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertImport_notAtDefaultName and refactorConvertImportForTriggerReason1;
+// the reasons are those of getImportConversionInfo.
+#[test]
+fn convert_import_not_applicable() {
+    let list = |text: &str, marker: &str, invoked: bool, cursor: bool, disabled_support: bool| {
+        refactor_list(
+            &[("/index.ts", text), MODULES, FOO, IMPORT_TSCONFIG],
+            marker,
+            "refactor.rewrite.import",
+            invoked,
+            cursor,
+            disabled_support,
+        )
+    };
+    let text = "import d, * as n from \"m\";";
+    assert_eq!(list(text, "d", false, false, false), "");
+    assert_eq!(list(text, "d, ", false, true, false), "");
+    assert_eq!(
+        list(text, "d, ", true, true, false),
+        "Convert namespace import to named imports [refactor.rewrite.import.named]"
+    );
+    assert_eq!(
+        list("import \"m\";", "import \"m\";", false, false, true),
+        "Convert namespace import to named imports [refactor.rewrite.import.named] disabled: Could not find import clause
+Convert named imports to default import [refactor.rewrite.import.default] disabled: Could not find import clause
+Convert named imports to namespace import [refactor.rewrite.import.namespace] disabled: Could not find import clause"
+    );
+    assert_eq!(
+        list("import d from \"m\";", "import d from \"m\";", false, false, true),
+        "Convert namespace import to named imports [refactor.rewrite.import.named] disabled: Could not find namespace import or named imports
+Convert named imports to default import [refactor.rewrite.import.default] disabled: Could not find namespace import or named imports
+Convert named imports to namespace import [refactor.rewrite.import.namespace] disabled: Could not find namespace import or named imports"
+    );
+    assert_eq!(
+        list(
+            "import * as m from \"m\";\nm.a;\nm.b;",
+            "import * as m from \"m\";\nm.a;",
+            false,
+            false,
+            true
+        ),
+        ""
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertExport_defaultToNamed, with an import that has named bindings and an
+// import type added.
+#[test]
+fn convert_default_export_to_named_export() {
+    let importer = r#"import f from "./index";
+import { default as f } from "./index";
+import { default as g } from "./index";
+import f, * as a from "./index";
+
+export { default } from "./index";
+export { default as f } from "./index";
+export { default as i } from "./index";
+
+import * as a from "./index";
+a.default();
+import f, { other } from "./index";
+type X = import("./index").default;"#;
+    assert_eq!(
+        apply_refactor(
+            &[
+                ("/index.ts", "export default function f() {}\nexport const other = 1;"),
+                ("/b.ts", importer),
+                EXPORT_TSCONFIG
+            ],
+            "export default function f() {}",
+            "Convert default export to named export",
+            false
+        ),
+        r#"== /index.ts ==
+export function f() {}
+export const other = 1;
+== /b.ts ==
+import { f } from "./index";
+import { f } from "./index";
+import { f as g } from "./index";
+import * as a from "./index";
+import { f } from "./index";
+
+export { f as default } from "./index";
+export { f } from "./index";
+export { f as i } from "./index";
+
+import * as a from "./index";
+a.f();
+import { other, f } from "./index";
+type X = import("./index").f;
+"#
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertExport_namedToDefault1.
+#[test]
+fn convert_named_export_to_default_export() {
+    let importer = r#"import { f } from "./index";
+import { f as g } from "./index";
+import { f, other } from "./index";
+
+export { f } from "./index";
+export { f as i } from "./index";
+export { f as default } from "./index";
+
+import * as a from "./index";
+a.f();"#;
+    assert_eq!(
+        apply_refactor(
+            &[
+                ("/index.ts", "export function f() {}\nexport const other = 1;"),
+                ("/b.ts", importer),
+                EXPORT_TSCONFIG
+            ],
+            "export function f() {}",
+            "Convert named export to default export",
+            false
+        ),
+        r#"== /index.ts ==
+export default function f() {}
+export const other = 1;
+== /b.ts ==
+import f from "./index";
+import g from "./index";
+import f, { other } from "./index";
+
+export { default as f } from "./index";
+export { default as i } from "./index";
+export { default } from "./index";
+
+import * as a from "./index";
+a.default();
+"#
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertExport_exportNodeKinds and refactorConvertExport_namedToDefault2.
+#[test]
+fn convert_named_export_to_default_export_node_kinds() {
+    let convert = |text: &str| convert_export(text, "Convert named export to default export");
+    assert_eq!(
+        convert("export function f() {}"),
+        "== /index.ts ==\nexport default function f() {}\n"
+    );
+    assert_eq!(convert("export class C {}"), "== /index.ts ==\nexport default class C {}\n");
+    assert_eq!(
+        convert("export interface I {}"),
+        "== /index.ts ==\nexport default interface I {}\n"
+    );
+    assert_eq!(
+        convert("export const enum E {}"),
+        "== /index.ts ==\nconst enum E {}\nexport default E;\n"
+    );
+    assert_eq!(
+        convert("export namespace N {}"),
+        "== /index.ts ==\nnamespace N {}\n\nexport default N;\n"
+    );
+    assert_eq!(
+        convert("export type T = number;"),
+        "== /index.ts ==\ntype T = number;\nexport default T;\n"
+    );
+    assert_eq!(convert("export const x = 0;"), "== /index.ts ==\nexport default 0;\n");
+    assert_eq!(convert("export const x;"), "");
+    assert_eq!(
+        convert("export const x = 0;\nx;"),
+        "== /index.ts ==\nconst x = 0;\nexport default x;\nx;\n"
+    );
+    assert_eq!(
+        convert("export const fn: (n: number) => number = (n) => 1;"),
+        "== /index.ts ==\nconst fn: (n: number) => number = (n) => 1;\nexport default fn;\n"
+    );
+    let text = "export const f = () => {
+    return class C {
+        constructor(@Foo() param: any) { }
+    }
+}
+function Foo(...args: any[]): any {}";
+    assert_eq!(
+        apply_refactor(
+            &[("/index.ts", text)],
+            &text[..text.find("\nfunction Foo").unwrap()],
+            "Convert named export to default export",
+            false
+        ),
+        "== /index.ts ==
+export default () => {
+    return class C {
+        constructor(@Foo() param: any) { }
+    }
+}
+function Foo(...args: any[]): any {}
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertExport_ambientModule.
+#[test]
+fn convert_default_export_to_named_export_in_ambient_module() {
+    assert_eq!(
+        apply_refactor(
+            &[
+                (
+                    "/index.ts",
+                    "declare module \"foo\" {\n    export default function foo(): void;\n}"
+                ),
+                ("/b.ts", "import foo from \"foo\";"),
+                EXPORT_TSCONFIG
+            ],
+            "export default function foo(): void;",
+            "Convert default export to named export",
+            false
+        ),
+        "== /index.ts ==
+declare module \"foo\" {
+    export function foo(): void;
+}
+== /b.ts ==
+import { foo } from \"foo\";
+"
+    );
+}
+
+// Not a TypeScript fourslash case: "export default x" becomes an export list.
+#[test]
+fn convert_default_export_assignment_to_named_export() {
+    assert_eq!(
+        apply_refactor(
+            &[("/index.ts", "const x = 1;\nexport default x;")],
+            "export default x;",
+            "Convert default export to named export",
+            false
+        ),
+        "== /index.ts ==\nconst x = 1;\nexport { x };\n"
+    );
+}
+
+// TypeScript 6.0 fourslash: refactorConvertExport_namedToDefault_alreadyHasDefault,
+// refactorConvertExport_onlyValidIdentifiers and refactorConvertExportForTriggerReason; the reasons are those of
+// getInfo.
+#[test]
+fn convert_export_not_applicable() {
+    let list = |text: &str, marker: &str, invoked: bool, cursor: bool, disabled_support: bool| {
+        refactor_list(
+            &[("/index.ts", text)],
+            marker,
+            "refactor.rewrite.export",
+            invoked,
+            cursor,
+            disabled_support,
+        )
+    };
+    let text = "export function f() {}\nexport default function g() {}";
+    assert_eq!(list(text, "export function f() {}", false, false, false), "");
+    assert_eq!(
+        list(text, "export function f() {}", false, false, true),
+        "Convert default export to named export [refactor.rewrite.export.named] disabled: This file already has a default export
+Convert named export to default export [refactor.rewrite.export.default] disabled: This file already has a default export"
+    );
+    assert_eq!(
+        list("export default 1;", "export default 1;", false, false, true),
+        "Convert default export to named export [refactor.rewrite.export.named] disabled: Can only convert named export
+Convert named export to default export [refactor.rewrite.export.default] disabled: Can only convert named export"
+    );
+    assert_eq!(
+        list("function f() {\n    const x = 1;\n}", "const x = 1;", false, false, true),
+        "Convert default export to named export [refactor.rewrite.export.named] disabled: Could not find export statement
+Convert named export to default export [refactor.rewrite.export.default] disabled: Could not find export statement"
+    );
+    assert_eq!(
+        list("export function f() {}", "function", false, true, true),
+        "Convert default export to named export [refactor.rewrite.export.named] disabled: Could not find export statement
+Convert named export to default export [refactor.rewrite.export.default] disabled: Could not find export statement"
+    );
+    assert_eq!(
+        list("export function f() {}", "function", true, true, false),
+        "Convert named export to default export [refactor.rewrite.export.default]"
     );
 }

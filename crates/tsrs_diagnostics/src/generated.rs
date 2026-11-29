@@ -17744,7 +17744,7 @@ static CONVERT_0_TO_MAPPED_OBJECT_TYPE: Message = Message {
     reports_deprecated: false,
 };
 
-static CONVERT_NAMESPACE_IMPORT_TO_NAMED_IMPORTS: Message = Message {
+pub static CONVERT_NAMESPACE_IMPORT_TO_NAMED_IMPORTS: Message = Message {
     code: 95056,
     category: Category::Message,
     key: Key("Convert_namespace_import_to_named_imports_95056"),
@@ -17754,7 +17754,7 @@ static CONVERT_NAMESPACE_IMPORT_TO_NAMED_IMPORTS: Message = Message {
     reports_deprecated: false,
 };
 
-static CONVERT_NAMED_IMPORTS_TO_NAMESPACE_IMPORT: Message = Message {
+pub static CONVERT_NAMED_IMPORTS_TO_NAMESPACE_IMPORT: Message = Message {
     code: 95057,
     category: Category::Message,
     key: Key("Convert_named_imports_to_namespace_import_95057"),
@@ -17794,7 +17794,7 @@ static REMOVE_BRACES_FROM_ARROW_FUNCTION: Message = Message {
     reports_deprecated: false,
 };
 
-static CONVERT_DEFAULT_EXPORT_TO_NAMED_EXPORT: Message = Message {
+pub static CONVERT_DEFAULT_EXPORT_TO_NAMED_EXPORT: Message = Message {
     code: 95061,
     category: Category::Message,
     key: Key("Convert_default_export_to_named_export_95061"),
@@ -17804,7 +17804,7 @@ static CONVERT_DEFAULT_EXPORT_TO_NAMED_EXPORT: Message = Message {
     reports_deprecated: false,
 };
 
-static CONVERT_NAMED_EXPORT_TO_DEFAULT_EXPORT: Message = Message {
+pub static CONVERT_NAMED_EXPORT_TO_DEFAULT_EXPORT: Message = Message {
     code: 95062,
     category: Category::Message,
     key: Key("Convert_named_export_to_default_export_95062"),
@@ -17954,7 +17954,7 @@ static EXTRACT_TYPE: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_TYPE_ALIAS: Message = Message {
+pub static EXTRACT_TO_TYPE_ALIAS: Message = Message {
     code: 95078,
     category: Category::Message,
     key: Key("Extract_to_type_alias_95078"),
@@ -17964,7 +17964,7 @@ static EXTRACT_TO_TYPE_ALIAS: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_TYPEDEF: Message = Message {
+pub static EXTRACT_TO_TYPEDEF: Message = Message {
     code: 95079,
     category: Category::Message,
     key: Key("Extract_to_typedef_95079"),
@@ -18074,7 +18074,7 @@ static ADD_AWAIT_TO_INITIALIZERS: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_INTERFACE: Message = Message {
+pub static EXTRACT_TO_INTERFACE: Message = Message {
     code: 95090,
     category: Category::Message,
     key: Key("Extract_to_interface_95090"),
@@ -18450,7 +18450,7 @@ static CONTAINING_FUNCTION_IS_NOT_AN_ARROW_FUNCTION: Message = Message {
     reports_deprecated: false,
 };
 
-static COULD_NOT_FIND_EXPORT_STATEMENT: Message = Message {
+pub static COULD_NOT_FIND_EXPORT_STATEMENT: Message = Message {
     code: 95129,
     category: Category::Message,
     key: Key("Could_not_find_export_statement_95129"),
@@ -18460,7 +18460,7 @@ static COULD_NOT_FIND_EXPORT_STATEMENT: Message = Message {
     reports_deprecated: false,
 };
 
-static THIS_FILE_ALREADY_HAS_A_DEFAULT_EXPORT: Message = Message {
+pub static THIS_FILE_ALREADY_HAS_A_DEFAULT_EXPORT: Message = Message {
     code: 95130,
     category: Category::Message,
     key: Key("This_file_already_has_a_default_export_95130"),
@@ -18470,7 +18470,7 @@ static THIS_FILE_ALREADY_HAS_A_DEFAULT_EXPORT: Message = Message {
     reports_deprecated: false,
 };
 
-static COULD_NOT_FIND_IMPORT_CLAUSE: Message = Message {
+pub static COULD_NOT_FIND_IMPORT_CLAUSE: Message = Message {
     code: 95131,
     category: Category::Message,
     key: Key("Could_not_find_import_clause_95131"),
@@ -18480,7 +18480,7 @@ static COULD_NOT_FIND_IMPORT_CLAUSE: Message = Message {
     reports_deprecated: false,
 };
 
-static COULD_NOT_FIND_NAMESPACE_IMPORT_OR_NAMED_IMPORTS: Message = Message {
+pub static COULD_NOT_FIND_NAMESPACE_IMPORT_OR_NAMED_IMPORTS: Message = Message {
     code: 95132,
     category: Category::Message,
     key: Key("Could_not_find_namespace_import_or_named_imports_95132"),
@@ -18490,7 +18490,7 @@ static COULD_NOT_FIND_NAMESPACE_IMPORT_OR_NAMED_IMPORTS: Message = Message {
     reports_deprecated: false,
 };
 
-static SELECTION_IS_NOT_A_VALID_TYPE_NODE: Message = Message {
+pub static SELECTION_IS_NOT_A_VALID_TYPE_NODE: Message = Message {
     code: 95133,
     category: Category::Message,
     key: Key("Selection_is_not_a_valid_type_node_95133"),
@@ -18500,7 +18500,7 @@ static SELECTION_IS_NOT_A_VALID_TYPE_NODE: Message = Message {
     reports_deprecated: false,
 };
 
-static NO_TYPE_COULD_BE_EXTRACTED_FROM_THIS_TYPE_NODE: Message = Message {
+pub static NO_TYPE_COULD_BE_EXTRACTED_FROM_THIS_TYPE_NODE: Message = Message {
     code: 95134,
     category: Category::Message,
     key: Key("No_type_could_be_extracted_from_this_type_node_95134"),
@@ -18800,7 +18800,7 @@ static REMOVE_ALL_UNNECESSARY_OVERRIDE_MODIFIERS: Message = Message {
     reports_deprecated: false,
 };
 
-static CAN_ONLY_CONVERT_NAMED_EXPORT: Message = Message {
+pub static CAN_ONLY_CONVERT_NAMED_EXPORT: Message = Message {
     code: 95164,
     category: Category::Message,
     key: Key("Can_only_convert_named_export_95164"),
@@ -18860,7 +18860,7 @@ static ADD_UNDEFINED_TO_OPTIONAL_PROPERTY_TYPE: Message = Message {
     reports_deprecated: false,
 };
 
-static CONVERT_NAMED_IMPORTS_TO_DEFAULT_IMPORT: Message = Message {
+pub static CONVERT_NAMED_IMPORTS_TO_DEFAULT_IMPORT: Message = Message {
     code: 95170,
     category: Category::Message,
     key: Key("Convert_named_imports_to_default_import_95170"),

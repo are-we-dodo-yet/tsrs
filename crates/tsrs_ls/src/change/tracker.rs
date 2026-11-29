@@ -281,6 +281,24 @@ impl Tracker {
         self.replace_range(source_file, range, new_node, options);
     }
 
+    pub(crate) fn replace_node_range(
+        &mut self,
+        source_file: P<SourceFile>,
+        start_node: P<Node>,
+        end_node: P<Node>,
+        new_node: P<Node>,
+        options: NodeOptions,
+    ) {
+        let range = self.get_adjusted_range(
+            source_file,
+            start_node,
+            end_node,
+            options.leading_trivia_option,
+            options.trailing_trivia_option,
+        );
+        self.replace_range(source_file, range, new_node, options);
+    }
+
     // tracker.go:194
     pub(crate) fn replace_node_with_nodes(
         &mut self,

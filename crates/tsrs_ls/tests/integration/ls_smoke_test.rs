@@ -21,6 +21,7 @@ use tsrs_ls::{Host, LanguageService, new_language_service};
 struct TestHost {
     fs: Arc<dyn FS>,
     converters: Arc<Converters>,
+    indent_size: Option<i32>,
 }
 
 impl Host for TestHost {
@@ -34,7 +35,12 @@ impl Host for TestHost {
         std::sync::Arc::clone(&self.converters)
     }
     fn get_preferences(&self, _active_file: &str) -> UserPreferences {
-        new_default_user_preferences()
+        let mut preferences = new_default_user_preferences();
+        if let Some(indent_size) = self.indent_size {
+            preferences.format_code_settings.editor_settings.indent_size = indent_size;
+            preferences.format_code_settings.editor_settings.tab_size = indent_size;
+        }
+        preferences
     }
     fn get_ecma_line_info(&self, _file_name: &str) -> Option<Arc<ECMALineInfo>> {
         None
@@ -78,10 +84,22 @@ impl ParseConfigHost for ParseConfigHostImpl {
 }
 
 pub fn setup(files: &[(&str, &str)]) -> (LanguageService, Context) {
-    setup_with(files, false)
+    setup_with(files, false, None)
 }
 
-fn setup_with(files: &[(&str, &str)], vs: bool) -> (LanguageService, Context) {
+/// `setup` with the editor's indent and tab size set to `indent_size`.
+pub fn setup_with_indent_size(
+    files: &[(&str, &str)],
+    indent_size: i32,
+) -> (LanguageService, Context) {
+    setup_with(files, false, Some(indent_size))
+}
+
+fn setup_with(
+    files: &[(&str, &str)],
+    vs: bool,
+    indent_size: Option<i32>,
+) -> (LanguageService, Context) {
     let fs: Arc<dyn FS> =
         Arc::new(bundled::wrap_fs(vfstest::from_map(files.iter().map(|&(k, v)| (k, v)), true)));
     let config_host: &'static ParseConfigHostImpl =
@@ -102,7 +120,7 @@ fn setup_with(files: &[(&str, &str)], vs: bool) -> (LanguageService, Context) {
         lsconv::new_converters(lsproto::PositionEncodingKind::UTF16, move |file_name| {
             fs_for_lines.read_file(file_name).map(|text| compute_lsp_line_starts(&text))
         });
-    let host = Arc::new(TestHost { fs, converters });
+    let host = Arc::new(TestHost { fs, converters, indent_size });
     let ls =
         new_language_service(ProjectID("/tsconfig.json".to_string()), program, host, "/index.ts");
     let mut caps = lsproto::ResolvedClientCapabilities::default();
@@ -496,7 +514,7 @@ fn hover_visual_studio_raw_content() {
         ("/tsconfig.json", r#"{"compilerOptions":{"strict":true},"files":["index.ts"]}"#),
         ("/index.ts", INDEX),
     ];
-    let (ls, ctx) = setup_with(&files, true);
+    let (ls, ctx) = setup_with(&files, true, None);
     let uri = lsconv::file_name_to_document_uri("/index.ts");
     assert_eq!(
         json(
