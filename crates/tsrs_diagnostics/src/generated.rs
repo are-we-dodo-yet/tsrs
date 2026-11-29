@@ -17674,7 +17674,7 @@ static CONVERT_ALL_REQUIRE_TO_IMPORT: Message = Message {
     reports_deprecated: false,
 };
 
-static MOVE_TO_A_NEW_FILE: Message = Message {
+pub static MOVE_TO_A_NEW_FILE: Message = Message {
     code: 95049,
     category: Category::Message,
     key: Key("Move_to_a_new_file_95049"),

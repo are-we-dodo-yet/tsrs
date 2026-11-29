@@ -1,6 +1,7 @@
 // Not a Go test: the code fixes and refactors ported from TypeScript 6.0 that the Go language service does not
-// have yet (add async modifier, infer function return type), over an in-memory program. The expected edits follow
-// the TypeScript 6.0 fourslash cases named on each test. Fixes that add imports need a session with an auto-import
+// have yet (add async modifier, infer function return type, move to a new file), over an in-memory program. The
+// expected edits follow the TypeScript 6.0 fourslash cases named on each test; the move to a new file cases
+// other than the first pin the output of this port. Fixes that add imports need a session with an auto-import
 // registry and are not covered here.
 
 use tsrs_core::json::{self, Value};
@@ -21,7 +22,23 @@ fn position_of(text: &str, offset: usize) -> String {
 /// The code actions for the range of `marker` in `text`, as (title, kind, edits of index.ts) triples rendered one
 /// per line. `only` filters the requested kinds; the request carries the diagnostics that overlap the range.
 fn code_actions(text: &str, marker: &str, only: Option<&str>) -> String {
-    let (ls, ctx) = setup(&[TSCONFIG, ("/index.ts", text)]);
+    render_code_actions(request_code_actions(&[("/index.ts", text)], marker, only, false))
+}
+
+/// The code actions for the range of `marker` in `/index.ts`, which is the first of `files`; the others are
+/// further files on disk, and a `/tsconfig.json` among them replaces the default one.
+fn request_code_actions(
+    files: &[(&str, &str)],
+    marker: &str,
+    only: Option<&str>,
+    invoked: bool,
+) -> Vec<lsproto::CodeAction> {
+    let text = files[0].1;
+    let mut all_files = files.to_vec();
+    if !files.iter().any(|&(name, _)| name == TSCONFIG.0) {
+        all_files.push(TSCONFIG);
+    }
+    let (ls, ctx) = setup(&all_files);
     let uri = lsproto::DocumentUri("file:///index.ts".to_string());
     let start = text.find(marker).unwrap();
     let range = format!(
@@ -41,18 +58,27 @@ fn code_actions(text: &str, marker: &str, only: Option<&str>) -> String {
         },
         _ => Vec::new(),
     };
-    let only = only.map_or(String::new(), |only| format!(r#","only":["{only}"]"#));
+    let mut only = only.map_or(String::new(), |only| format!(r#","only":["{only}"]"#));
+    if invoked {
+        only.push_str(r#","triggerKind":1"#);
+    }
     let params = format!(
         r#"{{"textDocument":{{"uri":"file:///index.ts"}},"range":{range},"context":{{"diagnostics":[{}]{only}}}}}"#,
         diagnostics.join(",")
     );
     let params = lsproto::CodeActionParams::from_json(&json::unmarshal(&params).unwrap()).unwrap();
     let response = ls.provide_code_actions(&ctx, &params).unwrap();
+    response
+        .command_or_code_action_array
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|action| action.code_action)
+        .collect()
+}
+
+fn render_code_actions(actions: Vec<lsproto::CodeAction>) -> String {
     let mut lines = Vec::new();
-    for action in response.command_or_code_action_array.unwrap_or_default() {
-        let Some(action) = action.code_action else {
-            continue;
-        };
+    for action in actions {
         let edit = action.edit.map_or(String::new(), |edit| json::marshal(&edit.to_json()).unwrap());
         lines.push(format!(
             "{} [{}] {edit}",
@@ -61,6 +87,60 @@ fn code_actions(text: &str, marker: &str, only: Option<&str>) -> String {
         ));
     }
     lines.join("\n")
+}
+
+fn offset_of(text: &str, position: lsproto::Position) -> usize {
+    let line_start: usize =
+        text.split_inclusive('\n').take(position.line as usize).map(str::len).sum();
+    line_start + position.character as usize
+}
+
+/// The files after applying the edit of the "Move to a new file" refactor for the range of `marker` in the first
+/// of `files`: each changed or created file as a `== name ==` line followed by its new text. Empty when the
+/// refactor is not offered. `invoked` marks the request as explicitly made by the user.
+fn move_to_new_file(files: &[(&str, &str)], marker: &str, invoked: bool) -> String {
+    let actions = request_code_actions(files, marker, Some("refactor.move.newFile"), invoked);
+    let Some(action) = actions.into_iter().next() else {
+        return String::new();
+    };
+    assert_eq!(action.title, "Move to a new file");
+    let mut result = String::new();
+    for change in action.edit.unwrap().document_changes.unwrap() {
+        let Some(change) = change.text_document_edit else {
+            continue;
+        };
+        let name = change.text_document.uri.0.strip_prefix("file://").unwrap().to_string();
+        let mut text = files
+            .iter()
+            .chain([&TSCONFIG])
+            .find(|&&(file, _)| file == name)
+            .map_or("", |&(_, text)| text)
+            .to_string();
+        let original = text.clone();
+        let mut edits: Vec<(usize, usize, usize, String)> = change
+            .edits
+            .into_iter()
+            .enumerate()
+            .map(|(index, edit)| {
+                let edit = edit.text_edit.unwrap();
+                (
+                    offset_of(&original, edit.range.start),
+                    offset_of(&original, edit.range.end),
+                    index,
+                    edit.new_text,
+                )
+            })
+            .collect();
+        edits.sort();
+        for (start, end, _, new_text) in edits.into_iter().rev() {
+            text.replace_range(start..end, &new_text);
+        }
+        result.push_str("== ");
+        result.push_str(&name);
+        result.push_str(" ==\n");
+        result.push_str(&text);
+    }
+    result
 }
 
 // TypeScript 6.0 fourslash: codeFixAwaitInSyncFunction1, codeFixAwaitInSyncFunction6 and
@@ -296,5 +376,255 @@ fn infer_from_usage_not_offered_for_binding_pattern() {
             Some("quickfix"),
         ),
         "",
+    );
+}
+
+// TypeScript 6.0 src/services/refactors/moveToNewFile.ts. The import the moved statement uses goes with it and is
+// deleted from the old file; the specifier does not resolve here and is copied as written. The new file is added
+// to the "files" of the tsconfig.
+#[test]
+fn move_to_new_file_with_import() {
+    assert_eq!(
+        code_actions(
+            "\n      import { someFunction } from \"jsr:@denotest/types-file\";\n      export const someValue = someFunction();\n    ",
+            "someValue",
+            None,
+        ),
+        r#"Move to a new file [refactor.move.newFile] {"documentChanges":[{"textDocument":{"uri":"file:///index.ts","version":null},"edits":[{"range":{"start":{"line":1,"character":6},"end":{"line":2,"character":0}},"newText":""},{"range":{"start":{"line":2,"character":0},"end":{"line":3,"character":4}},"newText":""}]},{"textDocument":{"uri":"file:///tsconfig.json","version":null},"edits":[{"range":{"start":{"line":0,"character":54},"end":{"line":0,"character":54}},"newText":", \"./someValue.ts\""}]},{"kind":"create","uri":"file:///someValue.ts","options":{"ignoreIfExists":true}},{"textDocument":{"uri":"file:///someValue.ts","version":null},"edits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"import { someFunction } from \"jsr:@denotest/types-file\";\n\nexport const someValue = someFunction();\n"}]}]}"#,
+    );
+}
+
+// The import is split: the moved statement takes `dep` and the old file keeps `other`.
+#[test]
+fn move_to_new_file_moves_part_of_import() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "import { dep, other } from \"./dep\";\nexport const someValue = dep();\nother();\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+            ],
+            "someValue",
+            false,
+        ),
+        "== /index.ts ==\nimport { other } from \"./dep\";\nother();\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./someValue.ts\"]}== /someValue.ts ==\nimport { dep } from \"./dep\";\n\nexport const someValue = dep();\n",
+    );
+}
+
+// The old file still calls the moved function: it is exported from the new file and imported back, and its
+// leading comment and its import move with it.
+#[test]
+fn move_to_new_file_imports_moved_function_back() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "import { dep } from \"./dep\";\n// helper\nfunction helper(n: number) {\n  return n + dep();\n}\n\nexport const a = helper(1);\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+            ],
+            "function helper",
+            false,
+        ),
+        "== /index.ts ==\nimport { helper } from \"./helper\";\n\nexport const a = helper(1);\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./helper.ts\"]}== /helper.ts ==\nimport { dep } from \"./dep\";\n\n// helper\nexport function helper(n: number) {\n  return n + dep();\n}\n",
+    );
+}
+
+// The import back goes after the imports that stay.
+#[test]
+fn move_to_new_file_imports_moved_function_after_remaining_import() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "import { dep, other } from \"./dep\";\nexport function f() { return dep(); }\nexport const g = f() + other();\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+            ],
+            "function f",
+            false,
+        ),
+        "== /index.ts ==\nimport { other } from \"./dep\";\nimport { f } from \"./f\";\nexport const g = f() + other();\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./f.ts\"]}== /f.ts ==\nimport { dep } from \"./dep\";\n\nexport function f() { return dep(); }\n",
+    );
+}
+
+// The moved function uses a constant and an interface that stay: both get exported and the new file imports them.
+#[test]
+fn move_to_new_file_exports_symbols_left_behind() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "const base = 1;\ninterface Opts { x: number }\nexport function f(o: Opts) {\n  return o.x + base;\n}\n"),
+            ],
+            "function f",
+            false,
+        ),
+        "== /index.ts ==\nexport const base = 1;\nexport interface Opts { x: number }\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./f.ts\"]}== /f.ts ==\nimport { Opts, base } from \".\";\n\nexport function f(o: Opts) {\n  return o.x + base;\n}\n",
+    );
+}
+
+// An export list that stays re-exports the moved declarations through the import back.
+#[test]
+fn move_to_new_file_keeps_local_export_list() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "const a = 1;\nimport { dep } from \"./dep\";\nconst b = dep();\nexport { a, b };\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+            ],
+            "const a = 1;\nimport { dep } from \"./dep\";\nconst b",
+            false,
+        ),
+        "== /index.ts ==\nimport { a, b } from \"./a\";\n\nexport { a, b };\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./a.ts\"]}== /a.ts ==\nimport { dep } from \"./dep\";\n\nexport const a = 1;\nexport const b = dep();\n",
+    );
+}
+
+// A prologue directive is copied, the header comment stays, the imports are filtered by name, the import back
+// follows the file's `.ts` endings, and the indented statement is unindented except inside its template literal.
+#[test]
+fn move_to_new_file_default_class_with_directive_and_type_imports() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "\"use strict\";\n// header\nimport def, { dep, other, type T } from \"./dep.ts\";\nimport * as ns from \"./dep.ts\";\n  /** doc */\n  export default class C {\n    t: T = { a: dep() };\n    s = `\n    x`;\n    m() { return ns.other() + def(); }\n  } // trailing\nexport const c = new C();\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+                ("/tsconfig.json", r#"{"compilerOptions":{"strict":true,"allowImportingTsExtensions":true,"noEmit":true,"verbatimModuleSyntax":true}}"#),
+            ],
+            "class C",
+            false,
+        ),
+        "== /index.ts ==\n\"use strict\";\n// header\nimport { other } from \"./dep.ts\";\nimport C from \"./C.ts\";\nexport const c = new C();\n== /C.ts ==\n\"use strict\";\nimport def, { dep, type T } from \"./dep.ts\";\nimport * as ns from \"./dep.ts\";\n\n/** doc */\nexport default class C {\n  t: T = { a: dep() };\n  s = `\n    x`;\n  m() { return ns.other() + def(); }\n} // trailing\n",
+    );
+}
+
+// With verbatimModuleSyntax a type that stays is imported with `import type`.
+#[test]
+fn move_to_new_file_type_only_import_of_old_file() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "interface I { a: number }\ntype X = I;\nexport const v: X = { a: 1 };\nconst w = 2, y = 3;\nexport const q = { w };\n"),
+                ("/tsconfig.json", r#"{"compilerOptions":{"strict":true,"verbatimModuleSyntax":true}}"#),
+            ],
+            "export const v: X = { a: 1 };\nconst w = 2, y = 3;\nexport const q",
+            false,
+        ),
+        "== /index.ts ==\ninterface I { a: number }\nexport type X = I;\n== /v.ts ==\nimport type { X } from \".\";\n\nexport const v: X = { a: 1 };\nconst w = 2, y = 3;\nexport const q = { w };\n",
+    );
+}
+
+// Selecting one overload moves them all.
+#[test]
+fn move_to_new_file_moves_all_overloads() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "export function f(a: string): string;\nexport function f(a: number): number;\nexport function f(a: any) { return a; }\nexport type U = ReturnType<typeof f>;\n"),
+            ],
+            "f(a: number)",
+            false,
+        ),
+        "== /index.ts ==\nimport { f } from \"./f\";\n\nexport type U = ReturnType<typeof f>;\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./f.ts\"]}== /f.ts ==\nexport function f(a: string): string;\nexport function f(a: number): number;\nexport function f(a: any) { return a; }\n",
+    );
+}
+
+// The name of the first moved declaration is taken, so the new file gets a numbered name.
+#[test]
+fn move_to_new_file_unique_file_name() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "export const someValue = 1;\n"),
+                ("/someValue.ts", "export {};\n"),
+            ],
+            "someValue",
+            false,
+        ),
+        "== /index.ts ==\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./someValue.1.ts\"]}== /someValue.1.ts ==\nexport const someValue = 1;\n",
+    );
+}
+
+// Imports of the moved export in other files point at the new file.
+#[test]
+fn move_to_new_file_updates_imports_in_other_files() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "export function moved() { return 1; }\nexport function kept() { return 2; }\n"),
+                ("/other.ts", "import { moved, kept } from \"./index\";\nimport { moved as m } from \"./index\";\nmoved(); kept(); m();\n"),
+                ("/tsconfig.json", r#"{"compilerOptions":{"strict":true},"files":["index.ts","other.ts"]}"#),
+            ],
+            "moved",
+            false,
+        ),
+        "== /index.ts ==\nexport function kept() { return 2; }\n== /other.ts ==\nimport { kept } from \"./index\";\nimport { moved } from \"./moved\";\nimport { moved as m } from \"./moved\";\nmoved(); kept(); m();\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\",\"other.ts\", \"./moved.ts\"]}== /moved.ts ==\nexport function moved() { return 1; }\n",
+    );
+}
+
+#[test]
+fn move_to_new_file_not_offered_for_imports() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "import { dep } from \"./dep\";\ndep();\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\nexport interface T { a: number }\nexport default function def() {}\n"),
+            ],
+            "import",
+            false,
+        ),
+        "",
+    );
+}
+
+#[test]
+fn move_to_new_file_not_offered_inside_function() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "export function f() {\n  const inner = 1;\n  return inner;\n}\n"),
+            ],
+            "inner",
+            false,
+        ),
+        "",
+    );
+}
+
+// An explicit request inside a function moves the enclosing statement.
+#[test]
+fn move_to_new_file_invoked_inside_function() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "export function f() {\n  const inner = 1;\n  return inner;\n}\n"),
+            ],
+            "inner",
+            true,
+        ),
+        "== /index.ts ==\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./f.ts\"]}== /f.ts ==\nexport function f() {\n  const inner = 1;\n  return inner;\n}\n",
+    );
+}
+
+// A shorthand property in the moved statement takes its import along, and an export list that stays keeps its own.
+#[test]
+fn move_to_new_file_shorthand_property_uses_import() {
+    assert_eq!(
+        move_to_new_file(
+            &[
+                ("/index.ts", "import { dep, other } from \"./dep\";\nexport const o = { dep };\nexport { other };\n"),
+                ("/dep.ts", "export function dep() { return 1; }\nexport function other() {}\n"),
+            ],
+            "const o",
+            false,
+        ),
+        "== /index.ts ==\nimport { other } from \"./dep\";\nexport { other };\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./o.ts\"]}== /o.ts ==\nimport { dep } from \"./dep\";\n\nexport const o = { dep };\n",
+    );
+}
+
+// A shorthand property that stays and names a moved declaration imports it back.
+#[test]
+fn move_to_new_file_shorthand_property_uses_moved_declaration() {
+    assert_eq!(
+        move_to_new_file(
+            &[("/index.ts", "const moved = 1;\nexport const o = { moved };\n")],
+            "const moved",
+            false,
+        ),
+        "== /index.ts ==\nimport { moved } from \"./moved\";\n\nexport const o = { moved };\n== /tsconfig.json ==\n{\"compilerOptions\":{\"strict\":true},\"files\":[\"index.ts\", \"./moved.ts\"]}== /moved.ts ==\nexport const moved = 1;\n",
     );
 }

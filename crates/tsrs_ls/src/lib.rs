@@ -14,6 +14,7 @@ mod codeactions_importfixes;
 mod codeactions_inferfunctionreturntype;
 mod codeactions_inferfromusage;
 mod codeactions_missingmemberfixer;
+mod codeactions_movetonewfile;
 mod codeactions_refactor;
 mod codelens;
 pub mod completions;

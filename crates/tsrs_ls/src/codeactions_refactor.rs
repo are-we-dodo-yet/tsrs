@@ -24,6 +24,7 @@ pub struct RefactorContext<'a> {
     pub(crate) program: &'static Program,
     pub(crate) ls: &'a LanguageService,
     pub(crate) uri: &'a lsproto::DocumentUri,
+    pub(crate) trigger_kind: Option<lsproto::CodeActionTriggerKind>,
 }
 
 pub struct RefactorAction {
@@ -35,7 +36,10 @@ pub struct RefactorAction {
 fn refactor_providers() -> &'static [&'static RefactorProvider] {
     static PROVIDERS: std::sync::LazyLock<Vec<&'static RefactorProvider>> =
         std::sync::LazyLock::new(|| {
-            vec![&*crate::codeactions_inferfunctionreturntype::INFER_FUNCTION_RETURN_TYPE_PROVIDER]
+            vec![
+                &*crate::codeactions_inferfunctionreturntype::INFER_FUNCTION_RETURN_TYPE_PROVIDER,
+                &*crate::codeactions_movetonewfile::MOVE_TO_NEW_FILE_PROVIDER,
+            ]
         });
     &PROVIDERS
 }
@@ -92,6 +96,7 @@ impl LanguageService {
                 program,
                 ls: self,
                 uri: &params.text_document.uri,
+                trigger_kind: params.context.trigger_kind,
             };
             for &provider in refactor_providers() {
                 if !provider_matches_only(provider, only) {

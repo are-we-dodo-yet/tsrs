@@ -9852,7 +9852,7 @@ pub struct CreateFile {
     pub uri: DocumentUri,
 
     // Additional options
-    options: Option<CreateFileOptions>,
+    pub options: Option<CreateFileOptions>,
 }
 
 impl Json for CreateFile {
@@ -13315,7 +13315,7 @@ pub struct CodeActionContext {
     // The reason why code actions were requested.
     //
     // Since: 3.17.0
-    trigger_kind: Option<CodeActionTriggerKind>,
+    pub trigger_kind: Option<CodeActionTriggerKind>,
 }
 
 impl Json for CodeActionContext {
@@ -14326,7 +14326,7 @@ pub struct CreateFileOptions {
     overwrite: Option<bool>,
 
     // Ignore if exists.
-    ignore_if_exists: Option<bool>,
+    pub ignore_if_exists: Option<bool>,
 }
 
 impl Json for CreateFileOptions {
