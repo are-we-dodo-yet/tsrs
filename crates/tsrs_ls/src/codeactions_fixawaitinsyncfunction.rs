@@ -42,6 +42,10 @@ struct Nodes {
     return_type: Option<P<Node>>,
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Provider callbacks share a fallible signature; this one cannot fail."
+)]
 fn get_code_actions_to_fix_await_in_sync_function(
     context: &Context,
     fix_context: &CodeFixContext,
@@ -65,6 +69,10 @@ fn get_code_actions_to_fix_await_in_sync_function(
     }])
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Provider callbacks share a fallible signature; this one cannot fail."
+)]
 fn get_all_code_actions_to_fix_await_in_sync_function(
     context: &Context,
     fix_context: &CodeFixContext,

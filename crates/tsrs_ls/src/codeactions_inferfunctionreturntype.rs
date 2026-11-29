@@ -9,7 +9,7 @@ use tsrs_diagnostics as diagnostics;
 use tsrs_lsproto as lsproto;
 
 use crate::astnav;
-use crate::change::{self, NodeOptions};
+use crate::change::{self, LeadingTriviaOption, NodeOptions};
 use crate::codeactions_refactor::{RefactorAction, RefactorContext, RefactorProvider};
 
 // Port of TypeScript 6.0 src/services/refactors/inferFunctionReturnType.ts; the Go language service has no
@@ -23,6 +23,10 @@ pub static INFER_FUNCTION_RETURN_TYPE_PROVIDER: std::sync::LazyLock<RefactorProv
         get_refactor_actions: get_refactor_actions_to_infer_return_type,
     });
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "Provider callbacks share a fallible signature; this one cannot fail."
+)]
 fn get_refactor_actions_to_infer_return_type(
     context: &Context,
     refactor_context: &RefactorContext,
@@ -124,7 +128,13 @@ fn do_change(
     };
     if need_parens {
         let open = change_tracker.new_token(Kind::OpenParenToken);
-        change_tracker.insert_node_before(source_file, end_node, open, false, Default::default());
+        change_tracker.insert_node_before(
+            source_file,
+            end_node,
+            open,
+            false,
+            LeadingTriviaOption::default(),
+        );
         let close = change_tracker.new_token(Kind::CloseParenToken);
         change_tracker.insert_node_after(source_file, end_node, close);
     }

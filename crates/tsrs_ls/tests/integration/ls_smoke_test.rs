@@ -77,7 +77,7 @@ impl ParseConfigHost for ParseConfigHostImpl {
     }
 }
 
-pub(super) fn setup(files: &[(&str, &str)]) -> (LanguageService, Context) {
+pub fn setup(files: &[(&str, &str)]) -> (LanguageService, Context) {
     setup_with(files, false)
 }
 
