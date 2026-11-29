@@ -225,6 +225,7 @@ fn test_user_preferences_field_table_covers_every_field() {
         auto_import_entrypoint_directory_search: _,
         prefer_type_only_auto_imports: _,
         auto_import_prefer_declaring_module: _,
+        auto_import_completion_details: _,
         organize_imports_sort: _,
         organize_imports_ignore_case: _,
         organize_imports_collation: _,
@@ -253,9 +254,9 @@ fn test_user_preferences_field_table_covers_every_field() {
         automatic_type_acquisition_enabled: _,
         custom_config_file_name: _,
     } = UserPreferences::default();
-    // Leaf fields: 7 (EditorSettings) + 20 (FormatCodeSettings) + 8 (InlayHints) + 5 (CodeLens) + 44 (UserPreferences
+    // Leaf fields: 7 (EditorSettings) + 20 (FormatCodeSettings) + 8 (InlayHints) + 5 (CodeLens) + 45 (UserPreferences
     // without its three struct fields).
-    assert_eq!(USER_PREFERENCES_FIELD_TAGS.len(), 7 + 20 + 8 + 5 + 44);
+    assert_eq!(USER_PREFERENCES_FIELD_TAGS.len(), 7 + 20 + 8 + 5 + 45);
 
     // Every entry has a tag (collectFieldInfos panics otherwise).
     assert_eq!(field_info_cache().len(), USER_PREFERENCES_FIELD_TAGS.len());

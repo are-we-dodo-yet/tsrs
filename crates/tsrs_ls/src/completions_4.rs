@@ -109,6 +109,28 @@ impl LanguageService {
 
         if let Some(auto_import) = &data.auto_import {
             if data.is_import_statement_completion {
+                if self.user_preferences().auto_import_completion_details.is_true()
+                    && let Some(symbol) = self.get_auto_import_completion_symbol(
+                        checker,
+                        file,
+                        position,
+                        &data.name,
+                        auto_import,
+                    )
+                {
+                    let detailed = self.create_completion_details_for_symbol(
+                        lsproto::CompletionItem::default(),
+                        symbol,
+                        checker,
+                        file.as_node(),
+                        position,
+                        doc_format,
+                    );
+                    item.detail = detailed.detail;
+                    if detailed.documentation.is_some() {
+                        item.documentation = detailed.documentation;
+                    }
+                }
                 return item;
             }
             // Auto-imports in content-mapped files are evaluated eagerly so edits outside
@@ -127,6 +149,30 @@ impl LanguageService {
                     );
             item.additional_text_edits = Some(edits);
             item.detail = str_ptr_to(&description);
+            if self.user_preferences().auto_import_completion_details.is_true()
+                && let Some(symbol) = self.get_auto_import_completion_symbol(
+                    checker,
+                    file,
+                    position,
+                    &data.name,
+                    auto_import,
+                )
+            {
+                let detailed = self.create_completion_details_for_symbol(
+                    lsproto::CompletionItem::default(),
+                    symbol,
+                    checker,
+                    file.as_node(),
+                    position,
+                    doc_format,
+                );
+                if let Some(detail) = detailed.detail {
+                    item.detail = Some(format!("{description}\n\n{detail}"));
+                }
+                if detailed.documentation.is_some() {
+                    item.documentation = detailed.documentation;
+                }
+            }
             return item;
         }
 
@@ -176,6 +222,30 @@ impl LanguageService {
             }
             item
         }
+    }
+}
+
+impl LanguageService {
+    fn get_auto_import_completion_symbol(
+        &self,
+        checker: &mut Checker,
+        file: P<SourceFile>,
+        position: u32,
+        name: &str,
+        auto_import: &lsproto::AutoImportFix,
+    ) -> Option<P<Symbol>> {
+        let (usage_position, _) = self.create_lsp_position(position, file);
+        let export = {
+            let view = self.get_prepared_auto_import_view(file, checker).ok()?;
+            view.search(name, autoimport::QueryKind::ExactMatch).into_iter().find(|export| {
+                view.get_fixes(export, false, false, Some(usage_position))
+                    .iter()
+                    .any(|fix| fix.module_specifier == auto_import.module_specifier)
+            })?
+        };
+        let module_file = self.get_program().get_source_file(&export.module_file_name)?;
+        let module_symbol = checker.get_merged_symbol(module_file.symbol()?);
+        checker.try_get_member_in_module_exports_and_properties(&export.export_name, module_symbol)
     }
 }
 

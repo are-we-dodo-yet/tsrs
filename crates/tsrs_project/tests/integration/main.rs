@@ -16,3 +16,4 @@ mod snapshot_perf_tests;
 mod session_module_format_test;
 mod session_auto_import_resolver_test;
 mod session_auto_import_ranking_test;
+mod session_auto_import_details_test;

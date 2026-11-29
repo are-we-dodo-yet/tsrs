@@ -91,6 +91,7 @@ pub struct UserPreferences {
     pub auto_import_entrypoint_directory_search: Tristate,
     pub prefer_type_only_auto_imports: Tristate,
     pub auto_import_prefer_declaring_module: Tristate,
+    pub auto_import_completion_details: Tristate,
 
     // ------- OrganizeImports -------
 
@@ -524,6 +525,12 @@ pub static USER_PREFERENCES_FIELD_TAGS: &[FieldTag] = &[
         auto_import_prefer_declaring_module,
         "autoImportPreferDeclaringModule",
         "preferences.autoImportPreferDeclaringModule"
+    ),
+    field_tag!(
+        Tristate,
+        auto_import_completion_details,
+        "autoImportCompletionDetails",
+        "preferences.autoImportCompletionDetails"
     ),
     field_tag!(
         OrganizeImportsSort,

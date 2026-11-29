@@ -1536,7 +1536,10 @@ impl View {
         if !comparison.is_eq() {
             return comparison;
         }
-        if self.prefer_declaring_module {
+        if self.prefer_declaring_module
+            && !(a.module_specifier_kind == ResultKind::Ambient
+                && b.module_specifier_kind == ResultKind::Ambient)
+        {
             return tsrs_core::compare_booleans(!a.is_declaring_module, !b.is_declaring_module);
         }
         Ordering::Equal
