@@ -1279,6 +1279,8 @@ pub(crate) fn prefetch_resolutions(
             imports_of_file.iter().copied().chain(augmentations).enumerate()
         {
             let module_name = entry.text();
+            let type_attribute = ast::get_import_type_attribute(entry);
+            let cache_name = ast::get_module_specifier_resolution_name(entry);
             if module_name.is_empty() || entry.parent().is_some_and(ast::is_source_phase_import) {
                 imports.push(None);
                 continue;
@@ -1289,7 +1291,7 @@ pub(crate) fn prefetch_resolutions(
             if file.ambient_module_names().contains(&module_name) {
                 let resolved_module = P::new(ResolvedModule::default());
                 resolutions_in_file.insert(
-                    ModeAwareCacheKey { name: alloc_str(module_name), mode },
+                    ModeAwareCacheKey { name: cache_name, mode },
                     resolved_module,
                 );
                 let trace = if options_for_file.trace_resolution.is_true() {
@@ -1307,7 +1309,13 @@ pub(crate) fn prefetch_resolutions(
                 }));
                 continue;
             }
-            let resolution = resolver.resolve_module_name(module_name, &file_name, mode, redirect);
+            let resolution = resolver.resolve_module_name_with_type_attribute(
+                module_name,
+                type_attribute,
+                &file_name,
+                mode,
+                redirect,
+            );
             // As resolve_imports_and_module_augmentations inserts them, in the same order (a failed resolution gets a
             // default module).
             let resolved_module = match &resolution {
@@ -1315,7 +1323,7 @@ pub(crate) fn prefetch_resolutions(
                 Err(_) => P::new(ResolvedModule::default()),
             };
             resolutions_in_file
-                .insert(ModeAwareCacheKey { name: alloc_str(module_name), mode }, resolved_module);
+                .insert(ModeAwareCacheKey { name: cache_name, mode }, resolved_module);
             let mut prepared = None;
             if let Ok((resolved, _)) = &resolution
                 && resolved.is_resolved()
@@ -1633,6 +1641,8 @@ impl FileLoader {
                     _ => None,
                 };
                 let module_name = entry.text();
+                let type_attribute = ast::get_import_type_attribute(entry);
+                let cache_name = ast::get_module_specifier_resolution_name(entry);
                 if module_name.is_empty() || entry.parent().is_some_and(ast::is_source_phase_import)
                 {
                     continue;
@@ -1659,14 +1669,20 @@ impl FileLoader {
                         };
                         let resolved_module = P::new(ResolvedModule::default());
                         resolutions_in_file.insert(
-                            ModeAwareCacheKey { name: alloc_str(module_name), mode },
+                            ModeAwareCacheKey { name: cache_name, mode },
                             resolved_module,
                         );
                         resolutions_trace.extend(trace);
                         continue;
                     }
                     (
-                        self.resolver.resolve_module_name(module_name, &file_name, mode, redirect),
+                        self.resolver.resolve_module_name_with_type_attribute(
+                            module_name,
+                            type_attribute,
+                            &file_name,
+                            mode,
+                            redirect,
+                        ),
                         mode,
                         None,
                     )
@@ -1681,7 +1697,7 @@ impl FileLoader {
                     }
                 };
                 resolutions_in_file.insert(
-                    ModeAwareCacheKey { name: alloc_str(module_name), mode },
+                    ModeAwareCacheKey { name: cache_name, mode },
                     resolved_module,
                 );
                 resolutions_trace.extend(trace);

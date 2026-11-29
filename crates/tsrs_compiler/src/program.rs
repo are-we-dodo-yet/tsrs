@@ -1260,7 +1260,11 @@ impl Program {
             return None;
         }
         let mode = self.get_mode_for_usage_location(file, module_specifier);
-        self.get_resolved_module(file, module_specifier.text(), mode)
+        self.get_resolved_module(
+            file,
+            ast::get_module_specifier_resolution_name(module_specifier),
+            mode,
+        )
     }
 
     pub fn get_resolved_modules(&self) -> &FxHashMap<Path, ModeAwareCache<P<ResolvedModule>>> {
@@ -3328,8 +3332,9 @@ impl Program {
                     }
                     if self.resolved_modules.contains_key(file.path()) {
                         let mode = self.get_mode_for_usage_location(file, imp);
+                        let resolution_name = ast::get_module_specifier_resolution_name(imp);
                         if let Some(resolved_module) = self
-                            .get_resolved_module(file, imp.text(), mode)
+                            .get_resolved_module(file, resolution_name, mode)
                             .filter(|r| r.is_resolved())
                         {
                             if !resolved_module.is_external_library_import {

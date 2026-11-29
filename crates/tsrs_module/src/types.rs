@@ -42,6 +42,21 @@ pub trait Resolver: Send + Sync {
     fn resolve_lib_reference(&self, _lib_name: &str) -> Option<String> {
         None
     }
+    fn resolve_module_name_with_type_attribute(
+        &self,
+        module_name: &str,
+        _type_attribute: Option<&str>,
+        containing_file: &str,
+        resolution_mode: ResolutionMode,
+        redirected_reference: Option<&dyn ResolvedProjectReference>,
+    ) -> Result<(P<ResolvedModule>, Vec<DiagAndArgs>), String> {
+        self.resolve_module_name(
+            module_name,
+            containing_file,
+            resolution_mode,
+            redirected_reference,
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

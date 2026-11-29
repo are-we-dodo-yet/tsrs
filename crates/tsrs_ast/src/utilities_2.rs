@@ -484,6 +484,68 @@ pub fn has_import_attributes(node: P<Node>) -> bool {
     )
 }
 
+pub fn get_import_type_attribute(specifier: P<Node>) -> Option<&'static str> {
+    let parent = specifier.parent()?;
+    if is_import_call(parent) {
+        let arguments = parent.arguments();
+        if arguments.len() < 2
+            || arguments[0] != specifier
+            || arguments[1].kind() != Kind::ObjectLiteralExpression
+        {
+            return None;
+        }
+        let find_property = |object: P<Node>, text: &str| {
+            object.properties().iter().copied().find_map(|property| {
+                if property.kind() != Kind::PropertyAssignment {
+                    return None;
+                }
+                let name = property.name()?;
+                if !(is_identifier(name) || is_string_literal_like(name)) || name.text() != text {
+                    return None;
+                }
+                property.initializer()
+            })
+        };
+        let with = find_property(arguments[1], "with")?;
+        if with.kind() != Kind::ObjectLiteralExpression {
+            return None;
+        }
+        let value = find_property(with, "type")?;
+        if !is_string_literal_like(value) || value.text() == "json" {
+            return None;
+        }
+        return Some(value.text());
+    }
+    let attributes = match parent.kind() {
+        Kind::ImportDeclaration | Kind::JSImportDeclaration => {
+            parent.as_import_declaration().attributes()
+        }
+        Kind::ExportDeclaration => parent.as_export_declaration().attributes,
+        _ => None,
+    }?;
+    let attribute = attributes
+        .as_import_attributes()
+        .attributes
+        .nodes()
+        .iter()
+        .copied()
+        .find(|attribute| attribute.name().is_some_and(|name| name.text() == "type"))?;
+    let value = attribute.as_import_attribute().value;
+    if !is_string_literal_like(value) || value.text() == "json" {
+        return None;
+    }
+    Some(value.text())
+}
+
+pub fn get_module_specifier_resolution_name(specifier: P<Node>) -> &'static str {
+    match get_import_type_attribute(specifier) {
+        Some(type_attribute) => {
+            tsrs_core::alloc_str(&format!("{}\0type={type_attribute}", specifier.text()))
+        }
+        None => specifier.text(),
+    }
+}
+
 pub fn get_import_attributes(node: P<Node>) -> Option<P<Node>> {
     match node.kind() {
         Kind::ImportDeclaration | Kind::JSImportDeclaration => {

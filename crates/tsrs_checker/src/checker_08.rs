@@ -327,8 +327,14 @@ impl Checker {
             _ => self.program.get_default_resolution_mode_for_file(importing_source_file),
         };
 
+        let resolution_name = match context_specifier {
+            Some(cs) if ast::is_string_literal_like(cs) && cs.text() == module_reference => {
+                ast::get_module_specifier_resolution_name(cs)
+            }
+            _ => module_reference,
+        };
         let resolved_module =
-            self.program.get_resolved_module(importing_source_file, module_reference, mode);
+            self.program.get_resolved_module(importing_source_file, resolution_name, mode);
         let is_resolved = resolved_module.is_some_and(|r| r.is_resolved());
 
         let mut resolution_diagnostic: Option<&'static Message> = None;
