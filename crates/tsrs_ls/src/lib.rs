@@ -6,6 +6,7 @@ mod autoinsert;
 mod callhierarchy;
 pub mod change;
 mod codeactions;
+mod codeactions_fixawaitinsyncfunction;
 mod codeactions_fixclassincorrectlyimplementsinterface;
 mod codeactions_fixmissingtypeannotation;
 mod codeactions_importfixes;

@@ -16921,7 +16921,7 @@ static CALL_DECORATOR_EXPRESSION: Message = Message {
     reports_deprecated: false,
 };
 
-static ADD_ASYNC_MODIFIER_TO_CONTAINING_FUNCTION: Message = Message {
+pub static ADD_ASYNC_MODIFIER_TO_CONTAINING_FUNCTION: Message = Message {
     code: 90029,
     category: Category::Message,
     key: Key("Add_async_modifier_to_containing_function_90029"),
@@ -17594,7 +17594,7 @@ static IMPLEMENT_ALL_INHERITED_ABSTRACT_CLASSES: Message = Message {
     reports_deprecated: false,
 };
 
-static ADD_ALL_MISSING_ASYNC_MODIFIERS: Message = Message {
+pub static ADD_ALL_MISSING_ASYNC_MODIFIERS: Message = Message {
     code: 95041,
     category: Category::Message,
     key: Key("Add_all_missing_async_modifiers_95041"),
