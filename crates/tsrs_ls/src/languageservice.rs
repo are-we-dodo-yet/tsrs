@@ -147,7 +147,7 @@ impl LanguageService {
             return Err(err_needs_auto_imports());
         }
 
-        let view = autoimport::new_view(
+        let mut view = autoimport::new_view(
             registry,
             from_file,
             self.project_id.clone(),
@@ -155,6 +155,8 @@ impl LanguageService {
             type_checker,
             self.user_preferences().module_specifier_preferences(),
         );
+        view.prefer_declaring_module =
+            self.user_preferences().auto_import_prefer_declaring_module.is_true();
         Ok(view)
     }
 
@@ -166,14 +168,17 @@ impl LanguageService {
         from_file: P<SourceFile>,
         type_checker: &mut Checker,
     ) -> autoimport::View {
-        autoimport::new_view(
+        let mut view = autoimport::new_view(
             self.host.auto_import_registry(),
             from_file,
             self.project_id.clone(),
             self.program,
             type_checker,
             self.user_preferences().module_specifier_preferences(),
-        )
+        );
+        view.prefer_declaring_module =
+            self.user_preferences().auto_import_prefer_declaring_module.is_true();
+        view
     }
 
     // Used for module specifier completions.

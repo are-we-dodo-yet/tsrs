@@ -31,6 +31,7 @@ pub struct View {
     // keeps the checker's address (see `checker()`).
     checker: NonNull<Checker>,
     pub(crate) preferences: modulespecifiers::UserPreferences,
+    pub(crate) prefer_declaring_module: bool,
     project_id: ProjectID,
 
     allowed_endings: OnceCell<Vec<ModuleSpecifierEnding>>,
@@ -61,6 +62,7 @@ pub fn new_view(
         checker: NonNull::from(type_checker),
         project_id,
         preferences,
+        prefer_declaring_module: false,
         conditions: new_set_from_items(tsrs_module::get_conditions(
             &program.options(),
             program.get_default_resolution_mode_for_file(importing_file),

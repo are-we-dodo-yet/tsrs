@@ -42,6 +42,7 @@ pub struct Fix {
 
     pub(crate) module_specifier_kind: ResultKind,
     pub(crate) is_re_export: bool,
+    pub(crate) is_declaring_module: bool,
     pub(crate) module_file_name: String,
     pub(crate) type_only_alias_declaration: Option<P<Node>>,
 }
@@ -906,6 +907,8 @@ impl View {
                 },
                 module_specifier_kind,
                 is_re_export: export.target.module_id != export.module_id,
+                is_declaring_module: matches!(export.target.module_id, ModuleID::Invalid)
+                    || export.target.module_id == export.module_id,
                 module_file_name: export.module_file_name.clone(),
                 type_only_alias_declaration: None,
             })];
@@ -945,6 +948,8 @@ impl View {
             },
             module_specifier_kind,
             is_re_export: export.target.module_id != export.module_id,
+            is_declaring_module: matches!(export.target.module_id, ModuleID::Invalid)
+                || export.target.module_id == export.module_id,
             module_file_name: export.module_file_name.clone(),
             type_only_alias_declaration: None,
         }));
@@ -1530,6 +1535,9 @@ impl View {
         );
         if !comparison.is_eq() {
             return comparison;
+        }
+        if self.prefer_declaring_module {
+            return tsrs_core::compare_booleans(!a.is_declaring_module, !b.is_declaring_module);
         }
         Ordering::Equal
     }

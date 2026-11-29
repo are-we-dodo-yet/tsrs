@@ -90,6 +90,7 @@ pub struct UserPreferences {
     pub auto_import_file_exclude_patterns: Option<Vec<String>>,
     pub auto_import_entrypoint_directory_search: Tristate,
     pub prefer_type_only_auto_imports: Tristate,
+    pub auto_import_prefer_declaring_module: Tristate,
 
     // ------- OrganizeImports -------
 
@@ -517,6 +518,12 @@ pub static USER_PREFERENCES_FIELD_TAGS: &[FieldTag] = &[
         prefer_type_only_auto_imports,
         "preferTypeOnlyAutoImports",
         "preferences.preferTypeOnlyAutoImports"
+    ),
+    field_tag!(
+        Tristate,
+        auto_import_prefer_declaring_module,
+        "autoImportPreferDeclaringModule",
+        "preferences.autoImportPreferDeclaringModule"
     ),
     field_tag!(
         OrganizeImportsSort,
