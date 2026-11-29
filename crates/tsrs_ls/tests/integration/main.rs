@@ -19,6 +19,7 @@ mod format {
     mod indent_test;
     mod oracle_test;
 }
+mod codeactions_test;
 mod ls_smoke_test;
 mod lsconv {
     mod converters_test;
