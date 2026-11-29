@@ -12,6 +12,7 @@ mod codeactions_extracttype;
 mod codeactions_fixawaitinsyncfunction;
 mod codeactions_fixclassincorrectlyimplementsinterface;
 mod codeactions_fixmissingfunctiondeclaration;
+mod codeactions_extractsymbol;
 mod codeactions_fixmissingtypeannotation;
 mod codeactions_importfixes;
 mod codeactions_inferfunctionreturntype;

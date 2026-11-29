@@ -223,7 +223,7 @@ impl Tracker {
             // At the start of a line: the existing text keeps its indentation, and the inserted line needs it —
             // but only when the formatter left the text at column zero. Where the formatter already indented it
             // (inserting into a multi-line list, say), that indentation is the correct one.
-            if !leading_indentation(&text).is_empty() {
+            if !leading_indentation(&text).is_empty() || text.starts_with(['\r', '\n']) {
                 return text;
             }
             return format!("{}{}", leading_indentation(&original[line_start..]), text);

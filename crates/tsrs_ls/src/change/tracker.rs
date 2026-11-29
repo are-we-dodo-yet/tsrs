@@ -322,6 +322,28 @@ impl Tracker {
         self.replace_range_with_nodes(source_file, range, new_nodes, options);
     }
 
+    pub(crate) fn replace_node_range_with_nodes(
+        &mut self,
+        source_file: P<SourceFile>,
+        start_node: P<Node>,
+        end_node: P<Node>,
+        new_nodes: Vec<P<Node>>,
+    ) {
+        let options = NodeOptions {
+            leading_trivia_option: LeadingTriviaOption::Exclude,
+            trailing_trivia_option: TrailingTriviaOption::Exclude,
+            ..Default::default()
+        };
+        let range = self.get_adjusted_range(
+            source_file,
+            start_node,
+            end_node,
+            options.leading_trivia_option,
+            options.trailing_trivia_option,
+        );
+        self.replace_range_with_nodes(source_file, range, new_nodes, options);
+    }
+
     // tracker.go:205
     // ReplaceRange replaces textRange in sourceFile with newNode.
     fn replace_range(

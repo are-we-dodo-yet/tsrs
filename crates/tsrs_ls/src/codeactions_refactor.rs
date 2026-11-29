@@ -202,6 +202,7 @@ fn refactor_providers() -> &'static [&'static RefactorProvider] {
             vec![
                 &*crate::codeactions_inferfunctionreturntype::INFER_FUNCTION_RETURN_TYPE_PROVIDER,
                 &*crate::codeactions_movetonewfile::MOVE_TO_NEW_FILE_PROVIDER,
+                &*crate::codeactions_extractsymbol::EXTRACT_SYMBOL_PROVIDER,
                 &*crate::codeactions_convertexport::CONVERT_EXPORT_PROVIDER,
                 &*crate::codeactions_convertimport::CONVERT_IMPORT_PROVIDER,
                 &*crate::codeactions_extracttype::EXTRACT_TYPE_PROVIDER,

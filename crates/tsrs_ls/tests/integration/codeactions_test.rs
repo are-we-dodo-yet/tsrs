@@ -1,9 +1,9 @@
 // Not a Go test: the code fixes and refactors ported from TypeScript 6.0 that the Go language service does not
-// have yet (add async modifier, infer function return type, move to a new file, extract type, convert import and
-// convert export), over an in-memory program. The
-// expected edits follow the TypeScript 6.0 fourslash cases named on each test; the move to a new file cases
-// other than the first pin the output of this port. Fixes that add imports need a session with an auto-import
-// registry and are not covered here.
+// have yet (add async modifier, infer function return type, move to a new file, extract function and constant,
+// extract type, convert import and convert export), over an in-memory program. The expected edits follow the
+// TypeScript 6.0 fourslash cases named on each test; the move to a new file cases other than the first and the
+// extract function and constant cases pin the output of this port. Fixes that add imports need a session with an
+// auto-import registry and are not covered here.
 
 use tsrs_core::json::{self, Value};
 use tsrs_lsproto::{self as lsproto, Json as _};
@@ -49,6 +49,31 @@ fn request_code_actions_with(
     disabled_support: bool,
     indent_size: Option<i32>,
 ) -> Vec<lsproto::CodeAction> {
+    let start = files[0].1.find(marker).unwrap();
+    let length = if cursor { 0 } else { marker.len() };
+    request_code_actions_in(files, (start, length), only, invoked, disabled_support, indent_size)
+}
+
+/// `request_code_actions` for the range of `length` bytes at `start`, for a client that does or does not support
+/// disabled code actions.
+fn request_code_actions_at(
+    files: &[(&str, &str)],
+    range: (usize, usize),
+    only: Option<&str>,
+    invoked: bool,
+    disabled_support: bool,
+) -> Vec<lsproto::CodeAction> {
+    request_code_actions_in(files, range, only, invoked, disabled_support, None)
+}
+
+fn request_code_actions_in(
+    files: &[(&str, &str)],
+    (start, length): (usize, usize),
+    only: Option<&str>,
+    invoked: bool,
+    disabled_support: bool,
+    indent_size: Option<i32>,
+) -> Vec<lsproto::CodeAction> {
     let text = files[0].1;
     let mut all_files = files.to_vec();
     if !files.iter().any(|&(name, _)| name == TSCONFIG.0) {
@@ -66,11 +91,10 @@ fn request_code_actions_with(
         ctx
     };
     let uri = lsproto::DocumentUri("file:///index.ts".to_string());
-    let start = text.find(marker).unwrap();
     let range = format!(
         r#"{{"start":{},"end":{}}}"#,
         position_of(text, start),
-        position_of(text, if cursor { start } else { start + marker.len() })
+        position_of(text, start + length)
     );
     let report = ls.provide_diagnostics(&ctx, &uri).unwrap().to_json();
     let diagnostics = match &report {
@@ -117,6 +141,23 @@ fn render_code_actions(actions: Vec<lsproto::CodeAction>) -> String {
 
 /// The refactor actions of the kinds under `only` for the range of `marker`, one per line as `title [kind]`,
 /// followed by `disabled: reason` for an action that is not applicable.
+fn extract_type_list(
+    files: &[(&str, &str)],
+    marker: &str,
+    only: &str,
+    invoked: bool,
+    cursor: bool,
+    disabled_support: bool,
+) -> String {
+    refactor_list(files, marker, only, invoked, cursor, disabled_support)
+        .lines()
+        .filter(|line| {
+            line.contains("[refactor.extract.type]") || line.contains("[refactor.extract.interface]")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn refactor_list(
     files: &[(&str, &str)],
     marker: &str,
@@ -253,6 +294,88 @@ fn move_to_new_file(files: &[(&str, &str)], marker: &str, invoked: bool) -> Stri
     }
     result
 }
+
+fn range_of(text: &str, marker: &str) -> (usize, usize) {
+    (text.find(marker).unwrap(), marker.len())
+}
+
+/// The "Extract Symbol" actions of kind `only` for `range` in the first of `files`, for a client that supports
+/// disabled code actions: each as a `== title [kind] ==` line followed by the text after applying its edit, with
+/// `/*rename*/` at the position handed to the rename command, or by `disabled: reason`.
+fn extract_symbol(files: &[(&str, &str)], range: (usize, usize), only: &str, invoked: bool) -> String {
+    let text = files[0].1;
+    let actions = request_code_actions_at(files, range, Some(only), invoked, true);
+    let mut result = String::new();
+    for action in actions {
+        if !action.kind.is_some_and(|kind| {
+            kind.0.starts_with("refactor.extract.function")
+                || kind.0.starts_with("refactor.extract.constant")
+        }) {
+            continue;
+        }
+        result.push_str("== ");
+        result.push_str(&action.title);
+        result.push_str(" [");
+        result.push_str(action.kind.map_or("", |kind| kind.0));
+        result.push_str("] ==\n");
+        if let Some(disabled) = action.disabled {
+            result.push_str("disabled: ");
+            result.push_str(&disabled.reason);
+            result.push('\n');
+            continue;
+        }
+        let mut new_text = text.to_string();
+        let mut edits: Vec<(usize, usize, usize, String)> = action
+            .edit
+            .unwrap()
+            .changes
+            .unwrap()
+            .into_iter()
+            .flat_map(|(_, edits)| edits)
+            .enumerate()
+            .map(|(index, edit)| {
+                (offset_of(text, edit.range.start), offset_of(text, edit.range.end), index, edit.new_text)
+            })
+            .collect();
+        edits.sort();
+        for (start, end, _, edit_text) in edits.into_iter().rev() {
+            new_text.replace_range(start..end, &edit_text);
+        }
+        let command = action.command.unwrap();
+        assert_eq!(command.command, "editor.action.rename");
+        let arguments = json::marshal(&command.arguments.unwrap()[0]).unwrap();
+        let position = lsproto::Position::from_json(
+            &json::unmarshal(&arguments[arguments.find(",{").unwrap() + 1..arguments.len() - 1]).unwrap(),
+        )
+        .unwrap();
+        new_text.insert_str(offset_of(&new_text, position), "/*rename*/");
+        result.push_str(&new_text);
+        if !new_text.ends_with('\n') {
+            result.push('\n');
+        }
+    }
+    result
+}
+
+/// The titles and kinds of the "Extract Symbol" actions among all refactors for `range`, for a client that does
+/// not support disabled code actions.
+fn extract_symbol_titles(files: &[(&str, &str)], range: (usize, usize), invoked: bool) -> String {
+    let mut result = String::new();
+    for action in request_code_actions_at(files, range, Some("refactor"), invoked, false) {
+        if action.title.starts_with("Extract") {
+            result.push_str(&action.title);
+            result.push_str(" [");
+            result.push_str(action.kind.map_or("", |kind| kind.0));
+            result.push_str("]\n");
+        }
+    }
+    result
+}
+
+const FORCE_MODULE: (&str, &str) = (
+    "/tsconfig.json",
+    r#"{"compilerOptions":{"strict":true,"moduleDetection":"force"},"files":["index.ts"]}"#,
+);
 
 // TypeScript 6.0 fourslash: codeFixAwaitInSyncFunction1, codeFixAwaitInSyncFunction6 and
 // codeFixAwaitInSyncFunction_all.
@@ -792,6 +915,8 @@ fn refactors_not_applicable_with_disabled_support() {
     assert_eq!(
         refactor_list(&[("/index.ts", DOWNSTREAM)], DOWNSTREAM, "refactor", false, false, true),
         "Move to a new file [refactor.move.newFile]
+Extract to function in global scope [refactor.extract.function]
+Extract to constant in enclosing scope [refactor.extract.constant]
 Convert default export to named export [refactor.rewrite.export.named] disabled: This file already has a default export
 Convert named export to default export [refactor.rewrite.export.default] disabled: This file already has a default export
 Convert namespace import to named imports [refactor.rewrite.import.named] disabled: Selection is not an import declaration.
@@ -806,7 +931,9 @@ Extract to interface [refactor.extract.interface] disabled: Selection is not a v
 fn refactors_not_applicable_without_disabled_support() {
     assert_eq!(
         refactor_list(&[("/index.ts", DOWNSTREAM)], DOWNSTREAM, "refactor", false, false, false),
-        "Move to a new file [refactor.move.newFile]"
+        "Move to a new file [refactor.move.newFile]
+Extract to function in global scope [refactor.extract.function]
+Extract to constant in enclosing scope [refactor.extract.constant]"
     );
 }
 
@@ -816,15 +943,24 @@ fn refactors_not_applicable_without_disabled_support() {
 fn extract_type_downstream_edit() {
     let marker = "{ a?: number; b?: string }";
     assert_eq!(
-        render_code_actions(request_code_actions_with(
-            &[("/index.ts", DOWNSTREAM)],
-            marker,
-            Some("refactor.extract"),
-            false,
-            false,
-            true,
-            None
-        )),
+        render_code_actions(
+            request_code_actions_with(
+                &[("/index.ts", DOWNSTREAM)],
+                marker,
+                Some("refactor.extract"),
+                false,
+                false,
+                true,
+                None
+            )
+            .into_iter()
+            .filter(|action| {
+                action.kind.is_some_and(|kind| {
+                    matches!(kind.0, "refactor.extract.type" | "refactor.extract.interface")
+                })
+            })
+            .collect()
+        ),
         r#"Extract to type alias [refactor.extract.type] {"changes":{"file:///index.ts":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"type NewType = {\n    a?: number;\n    b?: string;\n};\n\n"},{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":33}},"newText":"NewType"}]}}
 Extract to interface [refactor.extract.interface] {"changes":{"file:///index.ts":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"interface NewType {\n    a?: number;\n    b?: string;\n}\n\n"},{"range":{"start":{"line":0,"character":7},"end":{"line":0,"character":33}},"newText":"NewType"}]}}"#
     );
@@ -1024,7 +1160,7 @@ rename: [[\"file:///index.ts\",{\"line\":1,\"character\":5}]]
 #[test]
 fn extract_type_not_applicable() {
     let reasons = |text: &str, marker: &str| {
-        refactor_list(&[("/index.ts", text)], marker, "refactor.extract", false, false, true)
+        extract_type_list(&[("/index.ts", text)], marker, "refactor.extract", false, false, true)
     };
     let no_type = "Extract to type alias [refactor.extract.type] disabled: No type could be extracted from this type node
 Extract to interface [refactor.extract.interface] disabled: No type could be extracted from this type node";
@@ -1038,7 +1174,7 @@ Extract to interface [refactor.extract.interface] disabled: No type could be ext
     );
     assert_eq!(reasons("interface Foo<T extends { prop: T }> {}", "T }"), no_type);
     assert_eq!(
-        refactor_list(
+        extract_type_list(
             &[("/index.ts", "type A = (v: string | number) => typeof v")],
             "typeof v",
             "refactor.extract",
@@ -1547,5 +1683,1071 @@ Convert named export to default export [refactor.rewrite.export.default] disable
     assert_eq!(
         list("export function f() {}", "function", true, true, false),
         "Convert named export to default export [refactor.rewrite.export.default]"
+    );
+}
+
+// Not a TypeScript case: the whole line of a variable statement is refined to its only initializer
+// (refineNode), so both a function and a constant are offered, as TypeScript 6.0 does.
+#[test]
+fn extract_symbol_whole_variable_statement() {
+    let text = "var x: { a?: number; b?: string } = {};\n";
+    assert_eq!(
+        extract_symbol_titles(&[("/index.ts", text), FORCE_MODULE], (0, text.len()), false),
+        r"Extract to function in module scope [refactor.extract.function]
+Extract to constant in enclosing scope [refactor.extract.constant]
+"
+    );
+}
+
+// The edits of the case above.
+#[test]
+fn extract_symbol_whole_variable_statement_edits() {
+    let text = "var x: { a?: number; b?: string } = {};\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text), FORCE_MODULE], (0, text.len()), "refactor.extract", false),
+        r"== Extract to function in module scope [refactor.extract.function] ==
+var x: { a?: number; b?: string } = /*rename*/newFunction();
+
+function newFunction(): { a?: number; b?: string; } {
+    return {};
+}
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const newLocal = {};
+var x: { a?: number; b?: string } = /*rename*/newLocal;
+"
+    );
+}
+
+// Not a TypeScript case: a statement range has no constant extraction, and the disabled action is only
+// reported to a client that supports it.
+#[test]
+fn extract_symbol_statements_without_disabled_support() {
+    let text = "interface A {\n  a: string;\n}\n\ninterface B {\n  b: string;\n}\n\nclass AB implements A, B {\n  a = \"a\";\n  b = \"b\";\n}\n\nnew AB().a;\n";
+    assert_eq!(
+        extract_symbol_titles(&[("/index.ts", text), FORCE_MODULE], (0, text.len()), false),
+        r"Extract to function in module scope [refactor.extract.function]
+"
+    );
+}
+
+// The case above for a client that supports disabled actions.
+#[test]
+fn extract_symbol_statements_with_disabled_support() {
+    let text = "interface A {\n  a: string;\n}\n\ninterface B {\n  b: string;\n}\n\nclass AB implements A, B {\n  a = \"a\";\n  b = \"b\";\n}\n\nnew AB().a;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text), FORCE_MODULE], (0, text.len()), "refactor.extract", false),
+        r#"== Extract to function in module scope [refactor.extract.function] ==
+/*rename*/newFunction();
+
+function newFunction() {
+    interface A {
+        a: string;
+    }
+    interface B {
+        b: string;
+    }
+    class AB implements A, B {
+        a = "a";
+        b = "b";
+    }
+    new AB().a;
+}
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+disabled: expression expected.
+"#
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: a class or function declared in a global file cannot be extracted.
+#[test]
+fn extract_symbol_global_class_not_visible() {
+    let text = "interface A {\n  a: string;\n}\n\ninterface B {\n  b: string;\n}\n\nclass AB implements A, B {\n  a = \"a\";\n  b = \"b\";\n}\n\nnew AB().a;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], (0, text.len()), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Function will not visible in the new scope.
+== Extract constant [refactor.extract.constant] ==
+disabled: Function will not visible in the new scope.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_TopLevel.
+#[test]
+fn extract_constant_top_level() {
+    let text = "let x = 1;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const newLocal = 1;
+let x = /*rename*/newLocal;
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_Namespace.
+#[test]
+fn extract_constant_namespace() {
+    let text = "namespace N {\n    let x = 1;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+namespace N {
+    const newLocal = 1;
+    let x = /*rename*/newLocal;
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const newLocal = 1;
+namespace N {
+    let x = /*rename*/newLocal;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_Class.
+#[test]
+fn extract_constant_class() {
+    let text = "class C {\n    x = 1;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1"), "refactor.extract.constant", false),
+        r"== Extract to readonly field in class 'C' [refactor.extract.constant] ==
+class C {
+    private readonly newProperty = 1;
+
+    x = this./*rename*/newProperty;
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const newLocal = 1;
+class C {
+    x = /*rename*/newLocal;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_Method.
+#[test]
+fn extract_constant_method() {
+    let text = "class C {\n    M() {\n        let x = 1;\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+class C {
+    M() {
+        const newLocal = 1;
+        let x = /*rename*/newLocal;
+    }
+}
+== Extract to readonly field in class 'C' [refactor.extract.constant] ==
+class C {
+    private readonly newProperty = 1;
+
+    M() {
+        let x = this./*rename*/newProperty;
+    }
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const newLocal = 1;
+class C {
+    M() {
+        let x = /*rename*/newLocal;
+    }
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_ClassInsertionPosition and the static
+// property cases.
+#[test]
+fn extract_constant_static_region() {
+    let text = "class C {\n    a = 1;\n    static b = 2 + 3;\n    M() { }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "2 + 3"), "refactor.extract.constant", false),
+        r"== Extract to readonly field in class 'C' [refactor.extract.constant] ==
+class C {
+    a = 1;
+    private static readonly newProperty = 2 + 3;
+
+    static b = C./*rename*/newProperty;
+    M() { }
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const newLocal = 2 + 3;
+class C {
+    a = 1;
+    static b = /*rename*/newLocal;
+    M() { }
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_ExpressionStatement.
+#[test]
+fn extract_constant_expression_statement() {
+    let text = "function F() {\n    \"hello\";\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "\"hello\";"), "refactor.extract.constant", false),
+        r#"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+function F() {
+    const /*rename*/newLocal = "hello";
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const /*rename*/newLocal = "hello";
+function F() {
+}
+"#
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_VariableList_Const.
+#[test]
+fn extract_constant_variable_list() {
+    let text = "const a = 1, b = a + 1;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "a + 1"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const a = 1, newLocal = a + 1, b = /*rename*/newLocal;
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_PropertyName.
+#[test]
+fn extract_constant_property_name() {
+    let text = "const x = { y: { z() { } } };\nx.y.z();\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "x.y"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const x = { y: { z() { } } };
+const y = x.y;
+/*rename*/y.z();
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_ContextualType_Lambda.
+#[test]
+fn extract_constant_contextual_lambda() {
+    let text = "const myObj: { member(x: number, y: string): void } = {\n    member: (x, y) => x + y,\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "(x, y) => x + y"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const newLocal = (x: number, y: string): string => x + y;
+const myObj: { member(x: number, y: string): void } = {
+    member: /*rename*/newLocal,
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstant_RepeatedSubstitution.
+#[test]
+fn extract_constant_repeated_substitution() {
+    let text = "namespace X {\n    export const j = 10;\n    export const y = j * j;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "j * j"), "refactor.extract.constant", false),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+namespace X {
+    export const j = 10;
+    const newLocal = j * j;
+    export const y = /*rename*/newLocal;
+}
+== Extract to constant in global scope [refactor.extract.constant] ==
+const newLocal = X.j * X.j;
+namespace X {
+    export const j = 10;
+    export const y = /*rename*/newLocal;
+}
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-const_triggerReason_invoked (an invoked cursor request extracts the
+// nearest expression that is not an operand of a binary expression).
+#[test]
+fn extract_constant_cursor() {
+    let text = "const a = 1 + 2 * 3;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], (text.find('2').unwrap(), 0), "refactor.extract.constant", true),
+        r"== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const newLocal = 1 + 2 * 3;
+const a = /*rename*/newLocal;
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction1.
+#[test]
+fn extract_function_writes_and_return() {
+    let text = "namespace A {\n    let x = 1;\n    function foo() {\n    }\n    namespace B {\n        function a() {\n            let a = 1;\n\n            let y = 5;\n            let z = x;\n            a = y;\n            foo();\n        }\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "let y = 5;\n            let z = x;\n            a = y;\n            foo();"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'a' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            /*rename*/newFunction();
+
+            function newFunction() {
+                let y = 5;
+                let z = x;
+                a = y;
+                foo();
+            }
+        }
+    }
+}
+== Extract to function in namespace 'B' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            a = /*rename*/newFunction(a);
+        }
+
+        function newFunction(a: number) {
+            let y = 5;
+            let z = x;
+            a = y;
+            foo();
+            return a;
+        }
+    }
+}
+== Extract to function in namespace 'A' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            a = /*rename*/newFunction(a);
+        }
+    }
+
+    function newFunction(a: number) {
+        let y = 5;
+        let z = x;
+        a = y;
+        foo();
+        return a;
+    }
+}
+== Extract to function in global scope [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            a = /*rename*/newFunction(x, a, foo);
+        }
+    }
+}
+
+function newFunction(x: number, a: number, foo: () => void) {
+    let y = 5;
+    let z = x;
+    a = y;
+    foo();
+    return a;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction5.
+#[test]
+fn extract_function_return_value_and_write() {
+    let text = "namespace A {\n    let x = 1;\n    export function foo() {\n    }\n    namespace B {\n        function a() {\n            let a = 1;\n\n            let y = 5;\n            let z = x;\n            a = y;\n            return foo();\n        }\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "let y = 5;\n            let z = x;\n            a = y;\n            return foo();"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'a' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    export function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            return /*rename*/newFunction();
+
+            function newFunction() {
+                let y = 5;
+                let z = x;
+                a = y;
+                return foo();
+            }
+        }
+    }
+}
+== Extract to function in namespace 'B' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    export function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            let __return;
+            ({ __return, a } = /*rename*/newFunction(a));
+            return __return;
+        }
+
+        function newFunction(a: number) {
+            let y = 5;
+            let z = x;
+            a = y;
+            return { __return: foo(), a };
+        }
+    }
+}
+== Extract to function in namespace 'A' [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    export function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            let __return;
+            ({ __return, a } = /*rename*/newFunction(a));
+            return __return;
+        }
+    }
+
+    function newFunction(a: number) {
+        let y = 5;
+        let z = x;
+        a = y;
+        return { __return: foo(), a };
+    }
+}
+== Extract to function in global scope [refactor.extract.function] ==
+namespace A {
+    let x = 1;
+    export function foo() {
+    }
+    namespace B {
+        function a() {
+            let a = 1;
+
+            let __return;
+            ({ __return, a } = /*rename*/newFunction(x, a));
+            return __return;
+        }
+    }
+}
+
+function newFunction(x: number, a: number) {
+    let y = 5;
+    let z = x;
+    a = y;
+    return { __return: A.foo(), a };
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_RepeatedSubstitution.
+#[test]
+fn extract_function_expression_with_substitution() {
+    let text = "namespace X {\n    export const j = 10;\n    export const y = j * j;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "j * j"), "refactor.extract.function", false),
+        r"== Extract to function in namespace 'X' [refactor.extract.function] ==
+namespace X {
+    export const j = 10;
+    export const y = /*rename*/newFunction();
+
+    function newFunction() {
+        return j * j;
+    }
+}
+== Extract to function in global scope [refactor.extract.function] ==
+namespace X {
+    export const j = 10;
+    export const y = /*rename*/newFunction();
+}
+
+function newFunction() {
+    return X.j * X.j;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction17 and extractFunction20 (type parameters
+// of the enclosing declarations are passed on, in declaration order).
+#[test]
+fn extract_function_type_parameters() {
+    let text = "class C<T1, T2> {\n    M<U extends T1>(t1: T1, t2: T2, u: U) {\n        return [t1, u];\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "[t1, u]"), "refactor.extract.function", false),
+        r"== Extract to inner function in method 'M' [refactor.extract.function] ==
+class C<T1, T2> {
+    M<U extends T1>(t1: T1, t2: T2, u: U) {
+        return /*rename*/newFunction();
+
+        function newFunction() {
+            return [t1, u];
+        }
+    }
+}
+== Extract to method in class 'C' [refactor.extract.function] ==
+class C<T1, T2> {
+    M<U extends T1>(t1: T1, t2: T2, u: U) {
+        return this./*rename*/newMethod<U>(t1, u);
+    }
+
+    private newMethod<U extends T1>(t1: T1, u: U) {
+        return [t1, u];
+    }
+}
+== Extract to function in global scope [refactor.extract.function] ==
+class C<T1, T2> {
+    M<U extends T1>(t1: T1, t2: T2, u: U) {
+        return /*rename*/newFunction<T1, U>(t1, u);
+    }
+}
+
+function newFunction<T1, U extends T1>(t1: T1, u: U) {
+    return [t1, u];
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction13 style await handling.
+#[test]
+fn extract_function_async() {
+    let text = "export async function f(p: Promise<number>) {\n    const n = await p;\n    console.log(n);\n    return n;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "const n = await p;\n    console.log(n);"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'f' [refactor.extract.function] ==
+export async function f(p: Promise<number>) {
+    const n = await /*rename*/newFunction();
+    return n;
+
+    async function newFunction() {
+        const n = await p;
+        console.log(n);
+        return n;
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export async function f(p: Promise<number>) {
+    const n = await /*rename*/newFunction(p);
+    return n;
+}
+
+async function newFunction(p: Promise<number>) {
+    const n = await p;
+    console.log(n);
+    return n;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: yield in the range makes a generator called with yield*.
+#[test]
+fn extract_function_generator() {
+    let text = "export function* g(n: number) {\n    let i = 0;\n    yield n + 1;\n    i++;\n    return i;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "yield n + 1;"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'g' [refactor.extract.function] ==
+export function* g(n: number) {
+    let i = 0;
+    yield* /*rename*/newFunction();
+    i++;
+    return i;
+
+    function* newFunction() {
+        yield n + 1;
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export function* g(n: number) {
+    let i = 0;
+    yield* /*rename*/newFunction(n);
+    i++;
+    return i;
+}
+
+function* newFunction(n: number) {
+    yield n + 1;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: writes to outer references are not supported in generators.
+#[test]
+fn extract_function_generator_write() {
+    let text = "export function* g(n: number) {\n    let i = 0;\n    yield n + 1;\n    i++;\n    return i;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "yield n + 1;\n    i++;"), "refactor.extract", false),
+        r"== Extract to inner function in function 'g' [refactor.extract.function] ==
+disabled: Cannot extract range containing writes to references located outside of the target range in generators.
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+disabled: expression expected.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_ThisInClass style (a range using this in a
+// class is only extracted to the containing function or the class).
+#[test]
+fn extract_function_this_in_method() {
+    let text = "export class C {\n    a = 1;\n    static s() {\n        return 1 + 2;\n    }\n    M(p: number) {\n        return this.a + p;\n    }\n    N() { }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "this.a + p"), "refactor.extract.function", false),
+        r"== Extract to inner function in method 'M' [refactor.extract.function] ==
+export class C {
+    a = 1;
+    static s() {
+        return 1 + 2;
+    }
+    M(p: number) {
+        return /*rename*/newFunction();
+
+        function newFunction() {
+            return this.a + p;
+        }
+    }
+    N() { }
+}
+== Extract to method in class 'C' [refactor.extract.function] ==
+export class C {
+    a = 1;
+    static s() {
+        return 1 + 2;
+    }
+    M(p: number) {
+        return this./*rename*/newMethod(p);
+    }
+    private newMethod(p: number) {
+        return this.a + p;
+    }
+
+    N() { }
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: a range in a static method is extracted to a static method.
+#[test]
+fn extract_function_static_method() {
+    let text = "export class C {\n    a = 1;\n    static s() {\n        return 1 + 2;\n    }\n    M(p: number) {\n        return this.a + p;\n    }\n    N() { }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1 + 2"), "refactor.extract.function", false),
+        r"== Extract to inner function in method 's' [refactor.extract.function] ==
+export class C {
+    a = 1;
+    static s() {
+        return /*rename*/newFunction();
+
+        function newFunction() {
+            return 1 + 2;
+        }
+    }
+    M(p: number) {
+        return this.a + p;
+    }
+    N() { }
+}
+== Extract to method in class 'C' [refactor.extract.function] ==
+export class C {
+    a = 1;
+    static s() {
+        return C./*rename*/newMethod();
+    }
+    private static newMethod() {
+        return 1 + 2;
+    }
+
+    M(p: number) {
+        return this.a + p;
+    }
+    N() { }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export class C {
+    a = 1;
+    static s() {
+        return /*rename*/newFunction();
+    }
+    M(p: number) {
+        return this.a + p;
+    }
+    N() { }
+}
+
+function newFunction() {
+    return 1 + 2;
+}
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-method_thisParam (this of a function becomes a this parameter, and the
+// call goes through call).
+#[test]
+fn extract_function_this_in_function() {
+    let text = "export function h(this: { v: number }, k: number) {\n    return this.v + k;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "this.v + k"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'h' [refactor.extract.function] ==
+export function h(this: { v: number }, k: number) {
+    return /*rename*/newFunction.call(this);
+
+    function newFunction(this: { v: number; }) {
+        return this.v + k;
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export function h(this: { v: number }, k: number) {
+    return /*rename*/newFunction.call(this, k);
+}
+
+function newFunction(this: { v: number; }, k: number) {
+    return this.v + k;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_VariableDeclaration_Multiple and
+// extractFunction_VariableDeclaration_Writes_Let.
+#[test]
+fn extract_function_exposed_variables() {
+    let text = "export function m(k: number) {\n    let a = 1;\n    const d: number = a + k;\n    const e = d + 1;\n    a++;\n    return e + a + d;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "const d: number = a + k;\n    const e = d + 1;"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'm' [refactor.extract.function] ==
+export function m(k: number) {
+    let a = 1;
+    const { e, d }: { e: number; d: number; } = /*rename*/newFunction();
+    a++;
+    return e + a + d;
+
+    function newFunction() {
+        const d: number = a + k;
+        const e = d + 1;
+        return { e, d };
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export function m(k: number) {
+    let a = 1;
+    const { e, d }: { e: number; d: number; } = /*rename*/newFunction(a, k);
+    a++;
+    return e + a + d;
+}
+
+function newFunction(a: number, k: number) {
+    const d: number = a + k;
+    const e = d + 1;
+    return { e, d };
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_VariableDeclaration_Writes_Const_NoType.
+#[test]
+fn extract_function_exposed_variable_with_write() {
+    let text = "export function m(k: number) {\n    let a = 1;\n    const d: number = a + k;\n    const e = d + 1;\n    a++;\n    return e + a + d;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "const e = d + 1;\n    a++;"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'm' [refactor.extract.function] ==
+export function m(k: number) {
+    let a = 1;
+    const d: number = a + k;
+    const e = /*rename*/newFunction();
+    return e + a + d;
+
+    function newFunction() {
+        const e = d + 1;
+        a++;
+        return e;
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export function m(k: number) {
+    let a = 1;
+    const d: number = a + k;
+    let e;
+    ({ e, a } = /*rename*/newFunction(d, a));
+    return e + a + d;
+}
+
+function newFunction(d: number, a: number) {
+    const e = d + 1;
+    a++;
+    return { e, a };
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_ContextualType style (the contextual type of
+// an extracted expression becomes the return type).
+#[test]
+fn extract_function_contextual_return_type() {
+    let text = "export const cb: (s: string) => number = s => s.length;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "s => s.length"), "refactor.extract", false),
+        r"== Extract to function in module scope [refactor.extract.function] ==
+export const cb: (s: string) => number = /*rename*/newFunction();
+
+function newFunction(): (s: string) => number {
+    return s => s.length;
+}
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+const newLocal = (s: string): number => s.length;
+export const cb: (s: string) => number = /*rename*/newLocal;
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractFunctions.ts: extractFunction_PreserveTrivia style (comments around the
+// range stay at the call).
+#[test]
+fn extract_function_keeps_comments_outside() {
+    let text = "export function f(a: number) {\n    let b = 1;\n    // c\n    b = a + b; /* t */\n    return b;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "b = a + b;"), "refactor.extract.function", false),
+        r"== Extract to inner function in function 'f' [refactor.extract.function] ==
+export function f(a: number) {
+    let b = 1;
+    // c
+    /*rename*/newFunction(); /* t */
+    return b;
+
+    function newFunction() {
+        b = a + b;
+    }
+}
+== Extract to function in module scope [refactor.extract.function] ==
+export function f(a: number) {
+    let b = 1;
+    // c
+    b = /*rename*/newFunction(b, a); /* t */
+    return b;
+}
+
+function newFunction(b: number, a: number) {
+    b = a + b; /* t */
+    return b;
+}
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: extractRangeFailed9 (an empty range that was not invoked).
+#[test]
+fn extract_symbol_empty_range() {
+    let text = "var x = (1 + 2);\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], (text.find('1').unwrap(), 0), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract empty range.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract empty range.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: extractRangeFailed1.
+#[test]
+fn extract_symbol_conditional_return() {
+    let text = "namespace A {\n    function f() {\n        let x = 1;\n        if (x) {\n            return;\n        }\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "let x = 1;\n        if (x) {\n            return;\n        }"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract range containing conditional return statement.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract range containing conditional return statement.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: extractRangeFailed7.
+#[test]
+fn extract_symbol_conditional_break() {
+    let text = "function test(x: number) {\n    while (x) {\n        x--;\n        break;\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "break;"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract range containing conditional break or continue statements.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract range containing conditional break or continue statements.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: extractRangeFailed3 style (jump to a label outside the range).
+#[test]
+fn extract_symbol_labeled_break() {
+    let text = "function test(x: number) {\n    l1: while (x) {\n        x--;\n        if (x) { break l1; }\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "x--;\n        if (x) { break l1; }"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract range containing labeled break or continue with target outside of the range.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract range containing labeled break or continue with target outside of the range.
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-method_notForImport style.
+#[test]
+fn extract_symbol_import() {
+    let text = "import { x } from \"./y\";\nx;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "import { x } from \"./y\";"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract import statement.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract import statement.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: extractRangeFailed for a super constructor call.
+#[test]
+fn extract_symbol_super_call() {
+    let text = "class B { }\nexport class D extends B {\n    constructor() {\n        super();\n    }\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "super();"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract super call.
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract super call.
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-method-not-for-token-expression-statement.
+#[test]
+fn extract_symbol_single_identifier() {
+    let text = "export let a = 1;\na;\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "a;"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Select more than a single identifier.
+== Extract constant [refactor.extract.constant] ==
+disabled: Select more than a single identifier.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: an exported declaration cannot be extracted.
+#[test]
+fn extract_symbol_exported_declaration() {
+    let text = "namespace N {\n    export const a = 1;\n    const b = 2;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "export const a = 1;\n    const b = 2;"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract exported declaration
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract exported declaration
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-method_ambient style.
+#[test]
+fn extract_symbol_ambient() {
+    let text = "declare namespace N {\n    const a = 1 + 2;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "1 + 2"), "refactor.extract", false),
+        r"== Extract function [refactor.extract.function] ==
+disabled: Cannot extract code from ambient contexts
+== Extract constant [refactor.extract.constant] ==
+disabled: Cannot extract code from ambient contexts
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractConstants.ts: extractConstantFailed for a void expression (the function
+// is still offered).
+#[test]
+fn extract_symbol_void_expression() {
+    let text = "export function f() { }\nf();\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "f();"), "refactor.extract", false),
+        r"== Extract to function in module scope [refactor.extract.function] ==
+export function f() { }
+/*rename*/newFunction();
+
+function newFunction() {
+    f();
+}
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+disabled: No reason to extract constant of type.
+"
+    );
+}
+
+// TypeScript 6.0 unit test extractRanges.ts: cannotWriteInExpression (only the scopes that have to pass the
+// written variable are rejected).
+#[test]
+fn extract_symbol_write_in_expression() {
+    let text = "export function f() {\n    let a = 1;\n    const b = 2 + a++;\n    return a + b;\n}\n";
+    assert_eq!(
+        extract_symbol(&[("/index.ts", text)], range_of(text, "2 + a++"), "refactor.extract", false),
+        r"== Extract to inner function in function 'f' [refactor.extract.function] ==
+export function f() {
+    let a = 1;
+    const b = /*rename*/newFunction();
+    return a + b;
+
+    function newFunction() {
+        return 2 + a++;
+    }
+}
+== Extract to constant in enclosing scope [refactor.extract.constant] ==
+export function f() {
+    let a = 1;
+    const newLocal = 2 + a++;
+    const b = /*rename*/newLocal;
+    return a + b;
+}
+"
+    );
+}
+
+// TypeScript 6.0 fourslash: extract-method1 style descriptions for a global file.
+#[test]
+fn extract_symbol_global_scope() {
+    let text = "let x = 1 + 2;\n";
+    assert_eq!(
+        extract_symbol_titles(&[("/index.ts", text)], range_of(text, "1 + 2"), false),
+        r"Extract to function in global scope [refactor.extract.function]
+Extract to constant in enclosing scope [refactor.extract.constant]
+"
     );
 }

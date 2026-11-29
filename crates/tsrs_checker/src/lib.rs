@@ -175,6 +175,8 @@ pub(crate) use emitresolver::*;
 pub(crate) mod nodebuilder_hover;
 pub(crate) use nodebuilder_hover::*;
 mod services;
+mod symbolwalker;
+pub use symbolwalker::SymbolWalker;
 pub use tsrs_astnav as astnav;
 
 // Exported Go package-level functions (the baseline writer, the language service and the project system call them).

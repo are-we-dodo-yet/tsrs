@@ -17231,7 +17231,7 @@ static CONVERT_0_TO_1_IN_0: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_0_IN_1: Message = Message {
+pub static EXTRACT_TO_0_IN_1: Message = Message {
     code: 95004,
     category: Category::Message,
     key: Key("Extract_to_0_in_1_95004"),
@@ -17241,7 +17241,7 @@ static EXTRACT_TO_0_IN_1: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_FUNCTION: Message = Message {
+pub static EXTRACT_FUNCTION: Message = Message {
     code: 95005,
     category: Category::Message,
     key: Key("Extract_function_95005"),
@@ -17251,7 +17251,7 @@ static EXTRACT_FUNCTION: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_CONSTANT: Message = Message {
+pub static EXTRACT_CONSTANT: Message = Message {
     code: 95006,
     category: Category::Message,
     key: Key("Extract_constant_95006"),
@@ -17261,7 +17261,7 @@ static EXTRACT_CONSTANT: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_0_IN_ENCLOSING_SCOPE: Message = Message {
+pub static EXTRACT_TO_0_IN_ENCLOSING_SCOPE: Message = Message {
     code: 95007,
     category: Category::Message,
     key: Key("Extract_to_0_in_enclosing_scope_95007"),
@@ -17271,7 +17271,7 @@ static EXTRACT_TO_0_IN_ENCLOSING_SCOPE: Message = Message {
     reports_deprecated: false,
 };
 
-static EXTRACT_TO_0_IN_1_SCOPE: Message = Message {
+pub static EXTRACT_TO_0_IN_1_SCOPE: Message = Message {
     code: 95008,
     category: Category::Message,
     key: Key("Extract_to_0_in_1_scope_95008"),
