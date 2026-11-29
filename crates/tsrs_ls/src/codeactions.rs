@@ -195,6 +195,8 @@ impl LanguageService {
             actions.extend(fix_all_actions);
         }
 
+        self.provide_refactor_actions(ctx, params, program, file, &mut actions)?;
+
         Ok(lsproto::CommandOrCodeActionArrayOrNull { command_or_code_action_array: Some(actions) })
     }
 

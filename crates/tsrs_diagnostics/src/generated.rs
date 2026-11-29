@@ -18640,7 +18640,7 @@ static DELETE_ALL_UNUSED_IMPORTS: Message = Message {
     reports_deprecated: false,
 };
 
-static INFER_FUNCTION_RETURN_TYPE: Message = Message {
+pub static INFER_FUNCTION_RETURN_TYPE: Message = Message {
     code: 95148,
     category: Category::Message,
     key: Key("Infer_function_return_type_95148"),

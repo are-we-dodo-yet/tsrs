@@ -6826,7 +6826,7 @@ pub struct CodeActionParams {
     pub text_document: TextDocumentIdentifier,
 
     // The range for which the command was invoked.
-    range: Range,
+    pub range: Range,
 
     // Context carrying additional information.
     pub context: CodeActionContext,
