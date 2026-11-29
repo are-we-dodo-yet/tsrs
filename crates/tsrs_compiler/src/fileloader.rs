@@ -59,7 +59,7 @@ pub(crate) struct SourceFileFromReferenceDiagnostic {
 pub(crate) struct FileLoader {
     pub(crate) opts: ProgramConfig,
     pub(crate) host: std::sync::Arc<dyn CompilerHost>,
-    resolver: Box<dyn Resolver>,
+    pub(crate) resolver: Box<dyn Resolver>,
     default_library_path: String,
     pub(crate) compare_paths_options: ComparePathsOptions,
     pub(crate) supported_extensions: Vec<Vec<String>>,

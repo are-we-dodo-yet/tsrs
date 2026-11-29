@@ -39,6 +39,9 @@ pub trait Resolver: Send + Sync {
     fn get_implied_node_format(&self, _file_name: &str) -> Option<ResolutionMode> {
         None
     }
+    fn resolve_lib_reference(&self, _lib_name: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

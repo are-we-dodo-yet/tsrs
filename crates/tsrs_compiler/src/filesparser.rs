@@ -308,6 +308,18 @@ fn load(t: TaskId, loader: &mut FileLoader) {
                     },
                     Some(lib_file),
                 );
+            } else if let Some(path) = loader.resolver.resolve_lib_reference(&lib.file_name) {
+                loader.add_sub_task(
+                    t,
+                    &ResolvedRef {
+                        file_name: std::borrow::Cow::Owned(path),
+                        increase_depth: false,
+                        elide_on_depth: false,
+                        include_reason,
+                        package_id: PackageId::default(),
+                    },
+                    None,
+                );
             } else {
                 loader.tasks[t]
                     .data()
