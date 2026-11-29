@@ -1,12 +1,13 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use tsrs_ast::{SourceFile, SourceFileParseOptions};
 use tsrs_compiler::Program;
 use tsrs_core::collections::SyncMap;
+use tsrs_core::context::Context;
 use tsrs_core::tspath::{self, Path};
 use tsrs_core::{P, alloc_str};
 use tsrs_ls::autoimport::{ProjectID, RegistryCloneHost};
-use tsrs_module::ResolutionHost;
+use tsrs_module::{ResolutionHost, Resolver, ResolverOptions};
 use tsrs_module::packagejson::{self, InfoCacheEntry, PackageJson};
 use tsrs_vfs::{Entries, FS};
 
@@ -14,6 +15,7 @@ use crate::overlayfs::{FileHandle, ToPath};
 use crate::parsecache::{ParseCache, ParseCacheKey, new_parse_cache_key};
 use crate::project::ID;
 use crate::projectcollection::ProjectCollection;
+use crate::snapshot::ModuleResolverFactory;
 use crate::snapshotfs::{FileHandleSource, FileSource, SnapshotFSBuilder, SourceFS, new_source_fs};
 
 struct AutoImportBuilderFS {
@@ -69,6 +71,9 @@ pub struct AutoImportRegistryCloneHost {
     parse_cache: Arc<ParseCache>,
     fs: SourceFS,
     current_directory: String,
+    module_resolver_factory: Option<Arc<dyn ModuleResolverFactory>>,
+    module_resolver: OnceLock<Option<Box<dyn Resolver>>>,
+    module_resolver_cleanup: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 
     // Go: filesMu + files.
     files: Mutex<Vec<ParseCacheKey>>,
@@ -81,6 +86,7 @@ pub fn new_auto_import_registry_clone_host(
     snapshot_fs_builder: Arc<SnapshotFSBuilder>,
     current_directory: &str,
     to_path: ToPath,
+    module_resolver_factory: Option<Arc<dyn ModuleResolverFactory>>,
 ) -> AutoImportRegistryCloneHost {
     AutoImportRegistryCloneHost {
         project_collection,
@@ -94,6 +100,9 @@ pub fn new_auto_import_registry_clone_host(
             to_path,
         ),
         current_directory: current_directory.to_string(),
+        module_resolver_factory,
+        module_resolver: OnceLock::new(),
+        module_resolver_cleanup: Mutex::new(None),
         files: Mutex::new(Vec::new()),
     }
 }
@@ -171,8 +180,25 @@ impl RegistryCloneHost for AutoImportRegistryCloneHost {
         Some(result)
     }
 
+    fn get_module_resolver(&'static self) -> Option<&'static dyn Resolver> {
+        self.module_resolver
+            .get_or_init(|| {
+                let factory = self.module_resolver_factory.as_ref()?;
+                let (resolver, cleanup) = factory.new_resolver(
+                    &Context::background(),
+                    ResolverOptions::new(self, tsrs_core::empty_compiler_options()),
+                );
+                *self.module_resolver_cleanup.lock().unwrap() = Some(cleanup);
+                Some(resolver)
+            })
+            .as_deref()
+    }
+
     // autoimport.go:172
     fn dispose(&self) {
+        if let Some(cleanup) = self.module_resolver_cleanup.lock().unwrap().take() {
+            cleanup();
+        }
         let files = self.files.lock().unwrap();
         for key in files.iter() {
             self.parse_cache.deref(key);

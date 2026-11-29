@@ -28,6 +28,7 @@ pub type OnFailedAmbientModuleLookup = Box<dyn Fn(P<SourceFile>, &str) + Send + 
 pub struct AliasResolver {
     to_path: ToPathFunc,
     host: &'static dyn RegistryCloneHost,
+    host_module_resolver: Option<&'static dyn tsrs_module::Resolver>,
     module_resolver: &'static DefaultResolver<'static>,
 
     pub(crate) root_files: Vec<P<SourceFile>>,
@@ -56,6 +57,7 @@ pub fn new_alias_resolver(
     AliasResolver {
         to_path,
         host,
+        host_module_resolver: host.get_module_resolver(),
         module_resolver,
         root_files,
         symlinks,
@@ -154,10 +156,21 @@ impl checker::Program for AliasResolver {
             return Some(resolved);
         }
         let key = ModeAwareCacheKey { name: alloc_str(module_reference), mode };
-        let (resolved, _) = self
-            .module_resolver
-            .resolve_module_name(module_reference, current_source_file.file_name(), mode, None)
-            .unwrap();
+        let (resolved, _) = match self.host_module_resolver {
+            Some(resolver) => resolver.resolve_module_name(
+                module_reference,
+                current_source_file.file_name(),
+                mode,
+                None,
+            ),
+            None => self.module_resolver.resolve_module_name(
+                module_reference,
+                current_source_file.file_name(),
+                mode,
+                None,
+            ),
+        }
+        .unwrap();
         let resolved = *cache.lock().unwrap().entry(key).or_insert(resolved);
         if !resolved.is_resolved() && !tspath::path_is_relative(module_reference) {
             (self.on_failed_ambient_module_lookup)(current_source_file, module_reference);

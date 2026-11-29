@@ -698,6 +698,9 @@ pub trait RegistryCloneHost: ResolutionHost {
     fn get_package_json(&self, file_name: &str) -> P<InfoCacheEntry>;
     fn get_source_file(&self, file_name: &str, path: &Path) -> Option<P<SourceFile>>;
     fn dispose(&self);
+    fn get_module_resolver(&'static self) -> Option<&'static dyn module::Resolver> {
+        None
+    }
 }
 
 type SpecifierCacheBuilder = dirty::MapBuilder<Path, SpecifierCache, SpecifierCache>;

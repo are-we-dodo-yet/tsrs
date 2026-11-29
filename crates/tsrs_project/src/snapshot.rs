@@ -862,6 +862,7 @@ impl Snapshot {
             Arc::clone(&fs),
             &store.options.current_directory,
             Arc::clone(&store.to_path),
+            store.module_resolver_factory.clone(),
         );
         let mut open_files: FxHashMap<Path, String> = FxHashMap::default();
         // pure map inserts; Go ranges the map too
