@@ -278,6 +278,7 @@ fn get_refactor_actions_to_move_to_new_file(
             document_changes: Some(document_changes),
             ..Default::default()
         },
+        ..Default::default()
     }])
 }
 

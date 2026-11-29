@@ -13364,7 +13364,7 @@ pub struct CodeActionDisabled {
     // Human readable description of why the code action is currently disabled.
     //
     // This is displayed in the code actions UI.
-    reason: String,
+    pub reason: String,
 }
 
 impl Json for CodeActionDisabled {
@@ -31570,7 +31570,7 @@ pub struct ResolvedCodeActionClientCapabilities {
     // Whether code action supports the `disabled` property.
     //
     // Since: 3.16.0
-    disabled_support: bool,
+    pub disabled_support: bool,
     // Whether code action supports the `data` property which is
     // preserved between a `textDocument/codeAction` and a
     // `codeAction/resolve` request.

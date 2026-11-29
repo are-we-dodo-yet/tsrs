@@ -110,6 +110,7 @@ fn get_refactor_actions_to_infer_return_type(
         description: diagnostics::INFER_FUNCTION_RETURN_TYPE.localize(&[]),
         kind: INFER_FUNCTION_RETURN_TYPE_KIND,
         edit: lsproto::WorkspaceEdit { changes: Some(lsp_changes), ..Default::default() },
+        ..Default::default()
     }])
 }
 
