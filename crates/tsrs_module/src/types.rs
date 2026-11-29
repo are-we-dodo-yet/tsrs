@@ -36,6 +36,9 @@ pub trait Resolver: Send + Sync {
         redirected_reference: Option<&dyn ResolvedProjectReference>,
     ) -> (P<ResolvedTypeReferenceDirective>, Vec<DiagAndArgs>);
     fn get_resolution_data(&self) -> P<ResolutionData>;
+    fn get_implied_node_format(&self, _file_name: &str) -> Option<ResolutionMode> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

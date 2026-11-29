@@ -13,3 +13,4 @@ mod snapshot_test;
 mod watch_test;
 
 mod snapshot_perf_tests;
+mod session_module_format_test;

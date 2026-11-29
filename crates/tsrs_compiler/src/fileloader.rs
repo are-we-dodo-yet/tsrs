@@ -1078,6 +1078,17 @@ pub(crate) fn source_file_meta_data(
         }
     }
 
+    if let Some(implied_node_format) = resolver.get_implied_node_format(file_name) {
+        let package_json_type = if implied_node_format == ResolutionMode::COMMON_JS {
+            "commonjs".to_string()
+        } else if implied_node_format == ResolutionMode::ESM {
+            "module".to_string()
+        } else {
+            package_json_type
+        };
+        return SourceFileMetaData { package_json_type, package_json_directory, implied_node_format };
+    }
+
     let implied_node_format = ast::get_implied_node_format_for_file(file_name, &package_json_type);
     SourceFileMetaData { package_json_type, package_json_directory, implied_node_format }
 }
