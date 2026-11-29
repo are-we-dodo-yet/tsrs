@@ -18720,7 +18720,7 @@ static SELECTION_IS_NOT_A_VALID_STATEMENT_OR_STATEMENTS: Message = Message {
     reports_deprecated: false,
 };
 
-static ADD_MISSING_FUNCTION_DECLARATION_0: Message = Message {
+pub static ADD_MISSING_FUNCTION_DECLARATION_0: Message = Message {
     code: 95156,
     category: Category::Message,
     key: Key("Add_missing_function_declaration_0_95156"),
@@ -18730,7 +18730,7 @@ static ADD_MISSING_FUNCTION_DECLARATION_0: Message = Message {
     reports_deprecated: false,
 };
 
-static ADD_ALL_MISSING_FUNCTION_DECLARATIONS: Message = Message {
+pub static ADD_ALL_MISSING_FUNCTION_DECLARATIONS: Message = Message {
     code: 95157,
     category: Category::Message,
     key: Key("Add_all_missing_function_declarations_95157"),
@@ -18750,7 +18750,7 @@ pub static METHOD_NOT_IMPLEMENTED: Message = Message {
     reports_deprecated: false,
 };
 
-static FUNCTION_NOT_IMPLEMENTED: Message = Message {
+pub static FUNCTION_NOT_IMPLEMENTED: Message = Message {
     code: 95159,
     category: Category::Message,
     key: Key("Function_not_implemented_95159"),

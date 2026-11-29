@@ -776,8 +776,95 @@ impl<'a> MissingMemberFixer<'a> {
         body
     }
 
+    // TypeScript 6.0 createSignatureDeclarationFromCallExpression (codefixes/helpers.ts), for a function
+    // declaration. Type parameters are not synthesized for arguments that mention outer type parameters.
+    pub(crate) fn create_function_declaration_from_call_expression(
+        &mut self,
+        call: P<Node>,
+        name: &'static str,
+        context_node: P<Node>,
+        source_file: P<SourceFile>,
+    ) -> P<Node> {
+        let quote_preference = lsutil::get_quote_preference(source_file, &self.preferences);
+        let is_js = ast::is_source_file_js(source_file);
+        let arguments = call.arguments();
+        let names = arguments
+            .iter()
+            .map(|&argument| {
+                if ast::is_identifier(argument) {
+                    argument.text().to_string()
+                } else if ast::is_property_access_expression(argument)
+                    && argument.name().is_some_and(ast::is_identifier)
+                {
+                    argument.name().unwrap().text().to_string()
+                } else {
+                    String::new()
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut argument_type_nodes = Vec::new();
+        let mut return_type = None;
+        if !is_js {
+            let (node_builder, id_to_symbol) = self.create_node_builder();
+            for &argument in arguments {
+                let instance_type = self.type_checker.get_type_at_location(argument);
+                let widened_type =
+                    self.type_checker.get_base_type_of_literal_type_exported(instance_type);
+                argument_type_nodes.push(self.create_type_node(
+                    widened_type,
+                    context_node,
+                    Flags::NoTruncation,
+                    node_builder,
+                    id_to_symbol,
+                ));
+            }
+            if let Some(contextual_type) =
+                self.type_checker.get_contextual_type(call, checker::ContextFlags::None)
+            {
+                return_type = self.create_type_node(
+                    contextual_type,
+                    context_node,
+                    Flags::None,
+                    node_builder,
+                    id_to_symbol,
+                );
+            }
+        }
+        let factory = self.factory();
+        let asterisk_token = call
+            .parent()
+            .is_some_and(ast::is_yield_expression)
+            .then(|| factory.new_token(Kind::AsteriskToken));
+        let parameters = create_dummy_parameters(
+            factory,
+            arguments.len(),
+            &names,
+            &argument_type_nodes,
+            usize::MAX,
+            is_js,
+        );
+        factory.new_function_declaration(
+            None, /*modifiers*/
+            asterisk_token,
+            Some(factory.new_identifier(name)),
+            None, /*typeParameters*/
+            Some(parameters),
+            return_type,
+            None, /*fullSignature*/
+            Some(self.create_stubbed_body(&diagnostics::FUNCTION_NOT_IMPLEMENTED, quote_preference)),
+        )
+    }
+
     // codeactions_missingmemberfixer.go:434
     fn create_stubbed_method_body(&self, quote_preference: QuotePreference) -> P<Node> {
+        self.create_stubbed_body(&diagnostics::METHOD_NOT_IMPLEMENTED, quote_preference)
+    }
+
+    fn create_stubbed_body(
+        &self,
+        message: &'static diagnostics::Message,
+        quote_preference: QuotePreference,
+    ) -> P<Node> {
         let mut token_flags = TokenFlags::None;
         if quote_preference == QuotePreference::Single {
             token_flags = TokenFlags::SingleQuote;
@@ -789,7 +876,7 @@ impl<'a> MissingMemberFixer<'a> {
                 factory.new_identifier("Error"),
                 None, /*typeArguments*/
                 Some(factory.new_node_list(vec![factory.new_string_literal(
-                    alloc_str(&diagnostics::METHOD_NOT_IMPLEMENTED.localize(&[])),
+                    alloc_str(&message.localize(&[])),
                     token_flags,
                 )])),
             ))]),
