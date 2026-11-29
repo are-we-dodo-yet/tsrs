@@ -6,7 +6,7 @@ use tsrs_ast::{
     SymbolFlags,
 };
 use tsrs_binder::{self as binder, NameResolver};
-use tsrs_checker::Checker;
+use tsrs_checker::{Checker, ObjectFlags, TypeFlags};
 use tsrs_core::tspath::{self, Path};
 use tsrs_core::{ModuleKind, P};
 use tsrs_module::DefaultResolver;
@@ -403,6 +403,40 @@ impl SymbolExtractor<'_> {
                         }
                     },
                 ));
+            }
+            if syntax == ExportSyntax::Equals
+                && target.flags().intersects(SymbolFlags::Variable)
+                && !target.flags().intersects(SymbolFlags::Function | SymbolFlags::Class)
+            {
+                // TypeScript 6.0 forEachExportAndPropertyOfModule: the properties of an `export =` object are
+                // importable by name.
+                let properties = {
+                    let checker = self.get_checker(&mut checker_lease);
+                    let target_type = checker.get_type_of_symbol(target);
+                    if target_type.flags().intersects(TypeFlags::Object)
+                        && !target_type.object_flags().intersects(ObjectFlags::Class)
+                        && !checker.is_array_or_tuple_type(target_type)
+                    {
+                        checker.get_properties_of_type(target_type).to_vec()
+                    } else {
+                        Vec::new()
+                    }
+                };
+                exports.reserve(properties.len());
+                for property in properties {
+                    let (export, _) = self.create_export(
+                        property,
+                        module_id,
+                        module_file_name,
+                        syntax,
+                        file,
+                        &mut checker_lease,
+                    );
+                    if let Some(mut export) = export {
+                        export.through = name.to_string();
+                        exports.push(Arc::new(export));
+                    }
+                }
             }
         } else if syntax == ExportSyntax::CommonJSModuleExports {
             let expression = symbol.declarations()[0].as_binary_expression().right();
