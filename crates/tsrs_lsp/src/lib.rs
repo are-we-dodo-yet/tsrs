@@ -7,7 +7,7 @@ pub mod lspwatcher;
 pub mod progress;
 pub mod server;
 pub mod stack_sanitizer;
-pub mod workerpool;
+pub use tsrs_project::workerpool;
 
 pub use server::{
     NpmInstallFunc, Reader, Server, ServerOptions, SpawnFunc, Writer, new_server, to_reader,

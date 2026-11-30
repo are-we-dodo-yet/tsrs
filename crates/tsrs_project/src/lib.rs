@@ -14,6 +14,7 @@ mod programcounter;
 pub mod refcountcache;
 pub mod snapshotfs;
 pub mod watch;
+pub mod workerpool;
 
 pub use client::*;
 pub use extendedconfigcache::*;

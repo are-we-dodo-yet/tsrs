@@ -11,6 +11,7 @@ mod session_resolver_test;
 mod session_test;
 mod snapshot_test;
 mod watch_test;
+mod workerpool_test;
 
 mod snapshot_perf_tests;
 mod session_module_format_test;

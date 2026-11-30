@@ -118,7 +118,7 @@ rules are shared, so other watcher differences can also affect the language serv
 | Parent process watchdog on Windows | Supported | Not ported |
 
 [Language server](LSP.md) has the threading model and other known gaps. Sources:
-[`server.rs`](../crates/tsrs_lsp/src/server.rs), [`workerpool.rs`](../crates/tsrs_lsp/src/workerpool.rs),
+[`server.rs`](../crates/tsrs_lsp/src/server.rs), [`workerpool.rs`](../crates/tsrs_project/src/workerpool.rs),
 [`runslots.rs`](../crates/tsrs_core/src/runslots.rs),
 [`userpreferences.rs`](../crates/tsrs_ls/src/lsutil/userpreferences.rs) and
 [`format/api.rs`](../crates/tsrs_ls/src/format/api.rs).

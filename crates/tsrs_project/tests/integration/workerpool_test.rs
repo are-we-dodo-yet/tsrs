@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use tsrs_lsp::workerpool::{go, max_idle_threads, threads};
+use tsrs_project::workerpool::{go, max_idle_threads, threads};
 
 // A job must not wait for a worker while every worker is blocked (Go starts a goroutine per request): requests that
 // wait for a busy checker would otherwise hold up requests that need none. The jobs here wait the way those do, in
